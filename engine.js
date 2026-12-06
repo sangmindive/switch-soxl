@@ -880,7 +880,8 @@
 
     var type = "";
     var rank = "";
-    if (m.lastClose <= m.prevClose - 0.01) {
+    // LOC 주문 단가(전일 종가 − 0.01, 센트 반올림)와 같은 값으로 비교. 27.70 − 0.01 = 27.689999… 같은 소수점 오차로 27.69 종가를 놓치지 않게.
+    if (m.lastClose <= excelRound(m.prevClose - 0.01, 2)) {
       if (s.buyBlocked) return { type: "", reason: "C16 매수 불가" };
       if (d.ttLast && d.ttLast.date === m.closeDate) {
         return { type: "", reason: "당일 떨 체결 있음" };
