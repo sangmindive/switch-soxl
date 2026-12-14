@@ -225,8 +225,33 @@
     if (!btn) return;
     btn.disabled = !undoStack.length;
   }
+  function eachTradeList(st, fn) {
+    if (!st) return;
+    fn(st.updownTrades);
+    fn(st.tteolTrades);
+    var acc = st.accounts || {};
+    Object.keys(acc).forEach(function (k) {
+      if (!acc[k]) return;
+      fn(acc[k].updownTrades);
+      fn(acc[k].tteolTrades);
+    });
+  }
   function restoreSnap(snap) {
+    stashActive();
+    var cur = {};
+    eachTradeList(state, function (list) {
+      (list || []).forEach(function (t) {
+        if (t && t.id) cur[t.id] = JSON.stringify(t);
+      });
+    });
     state = attachAccounts(JSON.parse(JSON.stringify(snap.state)));
+    // 되돌린 기록은 지금 시각으로 표시해야 동기화 때 되돌리기 전 값이 다시 덮어쓰지 않는다
+    var now = Date.now();
+    eachTradeList(state, function (list) {
+      (list || []).forEach(function (t) {
+        if (t && t.id && cur[t.id] !== JSON.stringify(t)) t.editedAt = now;
+      });
+    });
     state.rev = Date.now();
     if (snap.escape == null) localStorage.removeItem(ESCAPE_KEY);
     else localStorage.setItem(ESCAPE_KEY, snap.escape);
@@ -4616,10 +4641,10 @@
     return "<span class='log-dot'>·</span>";
   }
 
-  function logLine(dateText, restParts, delAttr, idx, side, latest) {
+  function logLine(dateText, restParts, delAttr, idx, side, latest, tid) {
     var d = logEdit(side, idx, "date", dateText, "date");
     return (
-      "<article class='log-row" + (latest ? " log-latest" : "") + "'><div class='log-main'>" +
+      "<article class='log-row" + (latest ? " log-latest" : "") + "'" + (tid ? " data-id='" + String(tid).replace(/[^\w-]/g, "") + "'" : "") + "><div class='log-main'>" +
       "<div class='log-date'>" +
       d +
       "</div><div class='log-line'>" +
@@ -4669,7 +4694,17 @@
     return n;
   }
 
-  function applyLogEdit(side, idx, key, raw) {
+  function findTradeIndex(list, tid) {
+    for (var i = 0; i < (list || []).length; i++) if (list[i] && list[i].id === tid) return i;
+    return -1;
+  }
+
+  function rowTradeId(el) {
+    var row = el && el.closest ? el.closest(".log-row") : null;
+    return row ? row.getAttribute("data-id") || "" : "";
+  }
+
+  function applyLogEdit(side, idx, key, raw, tid) {
     var kind = key === "date" ? "date" : key === "type" ? "type" : "num";
     var val = parseEditValue(kind, raw, key);
     if (val == null) {
@@ -4705,8 +4740,25 @@
       return;
     }
     var list = side === "tt" ? state.tteolTrades : state.updownTrades;
-    var t = list && list[idx];
-    if (!t) return;
+    // 화면을 그린 뒤 동기화로 목록이 바뀌었을 수 있으니 위치(idx) 대신 기록 id로 찾는다
+    if (tid) idx = findTradeIndex(list, tid);
+    var t = list && idx >= 0 ? list[idx] : null;
+    if (!t) {
+      toast("기록이 바뀌어 수정하지 않았어요. 다시 시도하세요");
+      render();
+      return;
+    }
+    if (key !== "type" && key !== "date" && Number(t[key]) === Number(val)) {
+      render();
+      return;
+    }
+    if ((key === "type" || key === "date") && t[key] === val) {
+      render();
+      return;
+    }
+    var before = list.map(function (x) {
+      return JSON.stringify(x);
+    });
     pushLastSnap();
     if (key === "price") {
       t.price = val;
@@ -4728,6 +4780,12 @@
     if (key !== "pnl" && key !== "pot" && key !== "holdQty") {
       E.recomputeFromEdit(list, t, side === "tt" ? "tt" : "ud", (state.settings && state.settings.fee) || 0, key);
     }
+    // 고친 기록과 다시 계산된 기록에 수정 시각을 남겨야 다른 기기와 합칠 때 새 값이 이긴다
+    var now = Date.now();
+    list.forEach(function (x, i) {
+      if (x && JSON.stringify(x) !== before[i]) x.editedAt = now;
+    });
+    t.editedAt = now;
     persist({ noUndo: true });
     toast("일지 수정");
   }
@@ -4739,7 +4797,7 @@
     var idx = parseInt(input.getAttribute("data-i"), 10);
     var key = input.getAttribute("data-k");
     var raw = input.value;
-    if (save) applyLogEdit(side, idx, key, raw);
+    if (save) applyLogEdit(side, idx, key, raw, input.getAttribute("data-id") || "");
     else render();
   }
 
@@ -4772,6 +4830,7 @@
     el.className = "log-edit-in";
     el.setAttribute("data-side", side);
     el.setAttribute("data-i", idx);
+    el.setAttribute("data-id", rowTradeId(span));
     el.setAttribute("data-k", key);
     span.textContent = "";
     span.appendChild(el);
@@ -4792,7 +4851,13 @@
     });
     el.addEventListener("blur", function () {
       setTimeout(function () {
-        if (document.activeElement !== el) finishLogInput(el, true);
+        if (document.activeElement === el) return;
+        // 동기화로 화면이 다시 그려져 입력칸이 사라진 경우: 입력 중이던 값을 저장하지 않는다
+        if (!el.isConnected) {
+          el.setAttribute("data-done", "1");
+          return;
+        }
+        finishLogInput(el, true);
       }, 0);
     });
   }
@@ -4876,7 +4941,13 @@
     return best;
   }
 
+  // 거래내역 칸을 고치는 중이면 그 목록은 다시 그리지 않는다(입력칸이 사라지며 엉뚱한 값이 저장되는 것 방지)
+  function logEditing(boxId) {
+    return !!document.querySelector("#" + boxId + " .log-edit-in:not([data-done='1'])");
+  }
+
   function renderUdLog() {
+    if (logEditing("ud-log")) return;
     if (isEscapeView()) {
       var esc = loadEscape();
       var rows = (esc && esc.trades) || [];
@@ -4926,7 +4997,8 @@
           "data-ud",
           idx,
           "ud",
-          idx === 0 && t.date === latestJournalDate()
+          idx === 0 && t.date === latestJournalDate(),
+          t.id
         );
       })
       .join("");
@@ -4969,6 +5041,7 @@
   }
 
   function renderTtLog() {
+    if (logEditing("tt-log")) return;
     if (isEscapeView()) {
       document.getElementById("tt-log").innerHTML =
         "<div class='log-row'><div class='log-line'><span class='empty'>탈출 업다운 · 떨 없음</span></div></div>";
@@ -4994,7 +5067,8 @@
           "data-tt",
           idx,
           "tt",
-          idx === 0 && t.date === latestJournalDate()
+          idx === 0 && t.date === latestJournalDate(),
+          t.id
         );
       })
       .join("");
@@ -5772,17 +5846,29 @@
         render();
         return;
       }
+      var ui = rowTradeId(ev.target) ? findTradeIndex(state.updownTrades, rowTradeId(ev.target)) : +i;
+      if (ui < 0 || !state.updownTrades[ui]) {
+        toast("기록이 바뀌어 삭제하지 않았어요. 다시 시도하세요");
+        render();
+        return;
+      }
       pushLastSnap();
-      rememberDeleted("ud", [state.updownTrades[+i]]);
-      state.updownTrades.splice(+i, 1);
+      rememberDeleted("ud", [state.updownTrades[ui]]);
+      state.updownTrades.splice(ui, 1);
       persist({ noUndo: true });
     };
     document.getElementById("tt-log").onclick = function (ev) {
       var i = ev.target.getAttribute("data-tt");
       if (i == null) return;
+      var ti = rowTradeId(ev.target) ? findTradeIndex(state.tteolTrades, rowTradeId(ev.target)) : +i;
+      if (ti < 0 || !state.tteolTrades[ti]) {
+        toast("기록이 바뀌어 삭제하지 않았어요. 다시 시도하세요");
+        render();
+        return;
+      }
       pushLastSnap();
-      rememberDeleted("tt", [state.tteolTrades[+i]]);
-      state.tteolTrades.splice(+i, 1);
+      rememberDeleted("tt", [state.tteolTrades[ti]]);
+      state.tteolTrades.splice(ti, 1);
       persist({ noUndo: true });
     };
     document.querySelectorAll(".num-pick").forEach(function (btn) {
