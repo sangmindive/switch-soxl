@@ -299,6 +299,7 @@
     settings.udLadderCount = esc ? Number(esc.steps) || 0 : 0;
     settings.udStepQty = esc ? Number(esc.stepq) || 0 : 0;
     settings.applySheetF8Limit = false;
+    settings.udNoCashLimit = true;
     settings.autoTransfer = false;
     settings.fee = esc && esc.fee != null && esc.fee !== "" ? Number(esc.fee) : 0;
     var ud = ((esc && esc.trades) || []).map(function (t, i) {
@@ -1437,9 +1438,15 @@
     return money(sum);
   }
 
+  var BUY_MODE_NOTES = {
+    always: "현금이 없어도 계속 삽니다. 모자라는 돈은 직접 넣어야 합니다.",
+    cash: "남은 돈 안에서만 삽니다. 업다운이 먼저이고 나머지로 떨을 삽니다. 돈이 없으면 쉬고, 팔려서 돈이 생기면 다시 삽니다.",
+    sell: "매수는 하지 않고 매도만 합니다. 장부에도 매수를 적지 않습니다.",
+  };
+
   function homeDayShot(out) {
-    var d = Number(out.D16);
-    var j = Number(out.J16);
+    var d = Number(out.udBudget);
+    var j = Number(out.ttBudget);
     if (!isFinite(d)) d = 0;
     if (!isFinite(j)) j = 0;
     if (d <= 0 && j <= 0) return "없음";
@@ -1877,8 +1884,9 @@
     var sym = document.getElementById("set-symbol-label");
     if (sym) sym.textContent = s.symbol;
 
-    document.getElementById("hero-ud-buy-px").textContent = money(out.C19);
-    document.getElementById("hero-ud-buy-qty").textContent = out.B19;
+    var udBuyOff = !(Number(out.B19) > 0);
+    document.getElementById("hero-ud-buy-px").textContent = udBuyOff ? "없음" : money(out.C19);
+    document.getElementById("hero-ud-buy-qty").textContent = udBuyOff ? "" : out.B19;
     document.getElementById("hero-ud-sell-px").textContent = out.F19 === "" ? "없음" : money(out.F19);
     document.getElementById("hero-ud-sell-qty").textContent = out.E19 === "" ? "" : out.E19;
     document.getElementById("hero-tt-buy-px").textContent = out.I19 === "" ? "없음" : money(out.I19);
@@ -1896,7 +1904,7 @@
         .join("");
     }
 
-    document.getElementById("hero-ud-buy-px").className = "v buy";
+    document.getElementById("hero-ud-buy-px").className = udBuyOff ? "v empty" : "v buy";
     document.getElementById("hero-ud-sell-px").className = out.F19 === "" ? "v empty" : "v sell";
     document.getElementById("hero-tt-buy-px").className = out.I19 === "" ? "v empty" : "v buy";
 
@@ -1913,10 +1921,15 @@
     if (sellLossEl) sellLossEl.checked = !!s.showSellLoss;
     var realizedEl = document.getElementById("set-realized");
     if (realizedEl) realizedEl.value = s.realizedScope === "all" ? "all" : "cycle";
-    document.getElementById("set-blocked").checked = !!s.buyBlocked;
-    document.getElementById("set-f8").checked = !!s.applySheetF8Limit;
-    var j16El = document.getElementById("set-j16");
-    if (j16El) j16El.value = s.j16Mode === "loan" ? "loan" : "cap";
+    var buyMode = E.buyModeOf(s);
+    document.getElementById("set-buy-mode").value = buyMode;
+    fillText("buy-mode-note", BUY_MODE_NOTES[buyMode]);
+    document.getElementById("set-extra").value = Number(s.extraFund) || 0;
+    document.getElementById("set-extra-shot").checked = !!s.extraInShot;
+    if (!isEscapeView()) {
+      fillText("v-cash-left", money(out.cash));
+      fillText("v-next-budget", homeDayShot(out));
+    }
     document.getElementById("set-auto").checked = !!s.autoTransfer;
     document.getElementById("set-ud-steps").value = s.udLadderCount;
     document.getElementById("set-tt-steps").value = s.tteolLadderCount;
@@ -1987,7 +2000,7 @@
     fillText("v-seed-pct", seedText);
     fillText("v-C8", money(out.C8));
     fillText("v-seed-used", money(seedUsed));
-    fillText("v-D8", money(out.D8));
+    fillText("v-D8", money(out.cash));
     fillText("v-dayshot", homeDayShot(out));
     fillText("v-daybuy", homeDayBuy(out));
     fillText("v-pr", out.F8);
@@ -4584,7 +4597,8 @@
     var tb = document.getElementById(id);
     var html = "";
     if (kind === "ud") {
-      html += ladderRow("매수", "buy", out.C19, "buy", out.B19, out.B19, 0);
+      var udOff = !(Number(out.B19) > 0);
+      html += ladderRow("매수", "buy", udOff ? "" : out.C19, udOff ? "empty" : "buy", udOff ? "" : out.B19, udOff ? "" : out.B19, udOff ? "" : 0);
     } else {
       html += ladderRow("매수", "buy", out.I19, out.I19 === "" ? "empty" : "buy", out.H19, out.H19, out.I19 === "" ? "" : 0);
     }
@@ -5241,10 +5255,9 @@
     s.showSellLoss = !!(sellLossEl && sellLossEl.checked);
     var realizedEl = document.getElementById("set-realized");
     s.realizedScope = realizedEl && realizedEl.value === "all" ? "all" : "cycle";
-    s.buyBlocked = document.getElementById("set-blocked").checked;
-    s.applySheetF8Limit = document.getElementById("set-f8").checked;
-    var j16El = document.getElementById("set-j16");
-    if (j16El) s.j16Mode = j16El.value === "loan" ? "loan" : "cap";
+    E.setBuyMode(s, document.getElementById("set-buy-mode").value);
+    s.extraFund = Math.max(0, parseFloat(document.getElementById("set-extra").value) || 0);
+    s.extraInShot = document.getElementById("set-extra-shot").checked;
     s.autoTransfer = document.getElementById("set-auto").checked;
     s.udLadderCount = parseInt(document.getElementById("set-ud-steps").value, 10) || 0;
     s.tteolLadderCount = parseInt(document.getElementById("set-tt-steps").value, 10) || 0;
@@ -5805,12 +5818,13 @@
       "set-tt-qty",
       "set-bar-left",
       "set-bar-right",
-      "set-j16",
+      "set-buy-mode",
+      "set-extra",
       "set-realized",
     ].forEach(function (id) {
       document.getElementById(id).addEventListener("change", readSettingsFromForm);
     });
-    ["set-fixed", "set-blocked", "set-f8", "set-auto", "set-auto-fill", "set-ledger-check", "set-sell-loss", "set-bar-left-off", "set-bar-right-off"].forEach(function (id) {
+    ["set-fixed", "set-extra-shot", "set-auto", "set-auto-fill", "set-ledger-check", "set-sell-loss", "set-bar-left-off", "set-bar-right-off"].forEach(function (id) {
       document.getElementById(id).addEventListener("change", readSettingsFromForm);
     });
 

@@ -124,7 +124,38 @@
       autoTransfer: false,
       showSellLoss: false,
       realizedScope: "cycle",
+      extraFund: 0,
+      extraInShot: false,
     };
+  }
+
+  // 매수 방식: "always" 계속 매수 · "cash" 있는 돈만 · "sell" 매도만.
+  // 옛 설정(buyBlocked, j16Mode)만 있거나 옛 화면에서 나중에 바꿨으면 그 값을 따른다.
+  function buyModeOf(s) {
+    s = s || {};
+    var rev = s.fieldRev || {};
+    var oldRev = Math.max(Number(rev.buyBlocked) || 0, Number(rev.j16Mode) || 0);
+    var known = s.buyMode === "always" || s.buyMode === "cash" || s.buyMode === "sell";
+    if (known && oldRev <= (Number(rev.buyMode) || 0)) return s.buyMode;
+    if (s.buyBlocked) return "sell";
+    return s.j16Mode === "loan" ? "always" : "cash";
+  }
+
+  function setBuyMode(s, mode) {
+    s.buyMode = mode === "always" || mode === "sell" ? mode : "cash";
+    s.buyBlocked = s.buyMode === "sell";
+    if (s.buyMode !== "sell") s.j16Mode = s.buyMode === "always" ? "loan" : "cap";
+    else if (!s.j16Mode) s.j16Mode = "cap";
+  }
+
+  function extraFundOf(s) {
+    var n = Number(s && s.extraFund);
+    return isFiniteNumber(n) && n > 0 ? n : 0;
+  }
+
+  // 수수료까지 내고도 현금이 0 아래로 가지 않는 매수 한도
+  function spendable(cash, feeRate) {
+    return cash > 0 ? excelRoundDown(cash / (1 + (Number(feeRate) || 0)), 2) : 0;
   }
 
   function defaultMarket() {
@@ -201,7 +232,7 @@
 
   function buildLadder(baseQty, oneShot, stepQty, steps, basePrice) {
     var rows = [];
-    if (!steps || !stepQty || !baseQty || !oneShot || !basePrice) return rows;
+    if (!steps || !stepQty || !(baseQty > 0) || !(oneShot > 0) || !basePrice) return rows;
     var running = baseQty;
     for (var i = 0; i < steps; i++) {
       running += stepQty;
@@ -265,7 +296,7 @@
   function computeLp(state, derived) {
     var m = state.market;
     var last = derived.udLast;
-    if (derived.B13 === 0 || state.settings.buyBlocked) return m.lastClose;
+    if (derived.B13 === 0) return m.lastClose;
     if (!last) return m.lastClose;
     if (last.type === "떨") {
       var found = null;
@@ -438,7 +469,9 @@
       J3 = split <= s.seedSplit + 5 ? split : s.seedSplit + 5;
     }
 
-    var C8 = s.capital + I3;
+    var mode = buyModeOf(s);
+    var extra = extraFundOf(s);
+    var C8 = s.capital + I3 + extra;
     var E16 = seedUsedUpdown(ud, B8);
     var K16 = seedUsedTteol(tt, B8, openRanks);
     var D8 = C8 - E16 - K16;
@@ -464,12 +497,29 @@
       I16 = rSplit <= s.rankSplit + 5 ? rSplit : s.rankSplit + 5;
     }
 
-    var D16 = excelRoundDown(J3 ? C8 / J3 : 0, 2);
+    var shotBase = s.extraInShot ? C8 : s.capital + I3;
+    var D16 = excelRoundDown(J3 ? shotBase / J3 : 0, 2);
     // 꿈통 시트 J16 = MIN(IF(I16=0,D16,D16+IF(E13+K13<0,0,E13+K13)*N3/I16), D8-D16)
-    // 대출 시트만 j16Mode "loan": IF(I16=0,D16,D16+(K13*N3)/I16)
-    var pool = s.j16Mode === "loan" ? K13 : (E13 + K13 < 0 ? 0 : E13 + K13);
+    // 계속 매수(대출 시트): IF(I16=0,D16,D16+(K13*N3)/I16)
+    var loan = mode === "always" || (mode === "sell" && s.j16Mode === "loan");
+    var pool = loan ? K13 : (E13 + K13 < 0 ? 0 : E13 + K13);
     var rawJ16 = !I16 ? D16 : D16 + (pool * s.reinvest) / I16;
-    var J16 = s.j16Mode === "loan" ? rawJ16 : Math.min(rawJ16, D8 - D16);
+    // 실제로 남은 현금. D8은 지난 사이클에 산 랭크를 이번 사이클에 팔면 산 돈을 빼먹고,
+    // 업다운 0 + 떨 잔여일 때는 이번 사이클 손익을 두 번 세서 커진다.
+    var openCost = sum(openRanks, function (r) {
+      return deployedCash({ type: "매수", amount: r.amount, price: r.price, qty: r.qty, fee: r.fee });
+    });
+    // 재투자율이 낮아도 지난 손실은 이미 나간 돈이다
+    var carried = K3 - D13 - J13;
+    var cash = s.capital + extra + (carried > 0 ? carried * s.reinvest : carried) - E16 - openCost + J13;
+    var canSpend = spendable(cash, s.fee);
+    var udBudget = D16;
+    if (mode === "sell") udBudget = 0;
+    else if (mode === "cash" && !s.udNoCashLimit) udBudget = Math.min(D16, canSpend);
+    var ttBudget = rawJ16;
+    if (mode === "sell") ttBudget = 0;
+    else if (mode === "cash") ttBudget = Math.max(0, Math.min(rawJ16, canSpend - Math.min(D16, canSpend)));
+    var J16 = mode === "cash" ? ttBudget : rawJ16;
     var F16 = E16 + K16 ? E16 / (E16 + K16) : 0;
     var L16 = E16 + K16 ? K16 / (E16 + K16) : 0;
 
@@ -477,16 +527,20 @@
     var D19 = computeLp(state, derived);
 
     var C19 = F8 === 0 ? excelRound(D19 * 1.1, 2) : excelRound(D19 * (1 - 0.002 * (20 / J3) * F8), 2);
-    var B19 = C19 ? excelRoundDown(D16 / C19, 0) : 0;
+    var B19 = C19 ? excelRoundDown(udBudget / C19, 0) : 0;
     var E19 = B13 ? excelRoundDown(C13 / B13, 0) : "";
     var F19 = C13 === 0 ? "" : D19;
 
     var sheetF8Blocks = F8 >= J3 - 1;
     var I19 = sheetF8Blocks ? "" : excelRound(m.lastClose - 0.01, 2);
-    var H19 = I19 === "" ? "" : excelRoundDown(J16 / I19, 0);
+    var H19 = I19 === "" ? "" : excelRoundDown(ttBudget / I19, 0);
+    if (H19 !== "" && !(H19 > 0)) {
+      I19 = "";
+      H19 = "";
+    }
 
-    var udLadder = buildLadder(B19, D16, s.udStepQty, s.udLadderCount, C19);
-    var ttLadder = I19 === "" ? [] : buildLadder(H19, J16, s.tteolStepQty, s.tteolLadderCount, I19);
+    var udLadder = buildLadder(B19, udBudget, s.udStepQty, s.udLadderCount, C19);
+    var ttLadder = I19 === "" ? [] : buildLadder(H19, ttBudget, s.tteolStepQty, s.tteolLadderCount, I19);
     var udDayBuy = dayBuyCash(C19, B19, udLadder);
     var ttDayBuy = I19 === "" ? "" : dayBuyCash(I19, H19, ttLadder);
 
@@ -550,7 +604,7 @@
       suggestedUd = suggestFromPending(state, "ud", opts);
       suggestedTt = suggestFromPending(state, "tteol", opts);
     }
-    if (suggestedTt && suggestedTt.type === "매수" && suggestedTt.orderPrice) {
+    if (suggestedTt && suggestedTt.type === "매수" && suggestedTt.orderPrice && suggestedTt.date === m.closeDate) {
       I19 = suggestedTt.orderPrice;
       H19 = suggestedTt.orderQty;
       ttLadder = suggestedTt.orderLadder || [];
@@ -582,6 +636,13 @@
       L13: L13,
       D16: D16,
       E16: E16,
+      buyMode: mode,
+      extraFund: extra,
+      cash: cash,
+      canSpend: canSpend,
+      udBudget: udBudget,
+      ttBudget: ttBudget,
+      rawJ16: rawJ16,
       F16: F16,
       I16: I16,
       J16: J16,
@@ -730,6 +791,25 @@
     };
   }
 
+  // 주문은 그날 체결 전 장부와 전일 종가로 나갔다. 장부도 그때 값(가격·한도)으로 적는다.
+  function setDayBudget(virt, d, date) {
+    if (d.buyMode !== "cash" && d.B13 !== 0) return;
+    var pre = clone(virt);
+    function before(t) {
+      return t.date !== date;
+    }
+    pre.updownTrades = (pre.updownTrades || []).filter(before);
+    pre.tteolTrades = (pre.tteolTrades || []).filter(before);
+    pre.market.lastClose = virt.market.prevClose;
+    var p = compute(pre, { skipSuggest: true });
+    if (d.B13 === 0) d.C19 = p.C19;
+    if (d.buyMode === "cash") {
+      d.udBudget = p.udBudget;
+      d.ttBudget = p.ttBudget;
+    }
+    d.B19 = d.C19 ? excelRoundDown(d.udBudget / d.C19, 0) : 0;
+  }
+
   function suggestForSession(state, which, session) {
     if (!session || !session.date) return { type: "", reason: "날짜 없음", date: "" };
     if (session.missing) return { type: "", reason: "해당 날짜 종가 없음", date: session.date };
@@ -747,6 +827,7 @@
       });
     }
     var d = compute(virt, { skipSuggest: true });
+    setDayBudget(virt, d, session.date);
     var sug = which === "tteol" ? suggestTteol(virt, d) : suggestUpdown(virt, d);
     if (!sug) sug = { type: "", reason: "체결 없음" };
     sug.date = session.date;
@@ -775,6 +856,7 @@
         });
       }
       var d = compute(virt, { skipSuggest: true });
+      setDayBudget(virt, d, session.date);
       var sug = which === "tteol" ? suggestTteol(virt, d) : suggestUpdown(virt, d);
       if (sug && sug.type) {
         sug.date = session.date;
@@ -800,15 +882,13 @@
     }
     var type = "";
     if (d.B13 === 0) {
-      if (m.lastClose <= m.prevClose * 1.1) type = "매수";
-    } else if (s.buyBlocked) {
-      if (m.lastClose <= m.prevClose) type = "매수";
-      else type = "매도";
+      if (m.lastClose <= d.C19) type = "매수";
     } else {
       if (m.lastClose <= d.C19) type = "매수";
       else if (d.F19 !== "" && m.lastClose >= d.F19) type = "매도";
     }
     if (!type) return { type: "", reason: "밴드 밖 (미체결)" };
+    if (type === "매수" && d.buyMode === "sell") return { type: "", reason: "매도만 · 매수 안 함" };
 
     var pot;
     if (type === "매수") {
@@ -827,10 +907,9 @@
       qty = d.E19 || 0;
       ordered = qty;
     } else {
-      var available = excelRoundDown(d.D16 / fill, 0);
-      if (d.B13 === 0) ordered = excelRoundDown(d.D16 / (m.prevClose * 1.1), 0);
-      else if (s.buyBlocked) ordered = excelRoundDown(d.D16 / m.prevClose, 0);
-      else ordered = d.B19;
+      var available = excelRoundDown(d.udBudget / fill, 0);
+      ordered = d.B19;
+      if (!(ordered > 0)) return { type: "", reason: "남은 돈 부족 · 매수 안 함" };
       qty = ordered + s.udStepQty * Math.min(quotient(available - ordered, s.udStepQty), s.udLadderCount);
     }
 
@@ -880,8 +959,8 @@
 
     var type = "";
     var rank = "";
-    if (m.lastClose <= m.prevClose - 0.01) {
-      if (s.buyBlocked) return { type: "", reason: "C16 매수 불가" };
+    if (m.lastClose <= excelRound(m.prevClose - 0.01, 2)) {
+      if (d.buyMode === "sell") return { type: "", reason: "매도만 · 매수 안 함" };
       if (d.ttLast && d.ttLast.date === m.closeDate) {
         return { type: "", reason: "당일 떨 체결 있음" };
       }
@@ -890,7 +969,7 @@
           return { type: "", reason: "시트 F8≥J3−1 제한" };
         }
       }
-      rank = firstEmptyRank(d.openRanks, 20);
+      rank = firstEmptyRank(d.openRanks, Math.max(20, Math.ceil(d.J3)));
       if (!rank) return { type: "", reason: "랭크 분할 가득" };
       type = "매수";
     } else {
@@ -902,7 +981,7 @@
         }
       }
       if (!hit) return { type: "", reason: "하락 아님 · 매도 지정 미도달" };
-      if (dayOfMonth(hit.buyDate) === dayOfMonth(m.closeDate)) {
+      if (hit.buyDate === m.closeDate) {
         return { type: "", reason: "당일 매수 랭크는 당일 매도 없음" };
       }
       type = "매도";
@@ -944,9 +1023,10 @@
       };
     }
 
-    var available = excelRoundDown(d.J16 / fill, 0);
+    var available = excelRoundDown(d.ttBudget / fill, 0);
     var orderPx = excelRound(m.prevClose - 0.01, 2);
-    ordered = excelRoundDown(d.J16 / orderPx, 0);
+    ordered = excelRoundDown(d.ttBudget / orderPx, 0);
+    if (!(ordered > 0)) return { type: "", reason: "남은 돈 부족 · 매수 안 함" };
     qty = ordered + s.tteolStepQty * Math.min(quotient(available - ordered, s.tteolStepQty), s.tteolLadderCount);
     amount = fill * qty;
     fee = buyFee(fill, ordered, qty - ordered, s.tteolStepQty, s.fee);
@@ -964,7 +1044,7 @@
       sec: 0,
       orderPrice: orderPx,
       orderQty: ordered,
-      orderLadder: buildLadder(ordered, d.J16, s.tteolStepQty, s.tteolLadderCount, orderPx),
+      orderLadder: buildLadder(ordered, d.ttBudget, s.tteolStepQty, s.tteolLadderCount, orderPx),
     };
   }
 
@@ -1629,6 +1709,8 @@
     transferOneRank: transferOneRank,
     liquidateAll: liquidateAll,
     applyPreset: applyPreset,
+    buyModeOf: buyModeOf,
+    setBuyMode: setBuyMode,
     rebuildTteolRanks: rebuildTteolRanks,
     clone: clone,
     seedUsedUpdown: seedUsedUpdown,

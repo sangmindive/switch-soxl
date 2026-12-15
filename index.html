@@ -476,8 +476,18 @@
         <p class="note">업다운 0 + 떨 잔여일 때 랭크가 뜹니다. 로그 구분은 떨.</p>
       </article>
       <article class="card">
-        <label class="check"><input type="checkbox" id="set-blocked" /> 매수 불가</label>
-        <p class="note">원금이 소진되면 켭니다. LP는 종가, 업다운은 전일 대비, 떨 매수만 막습니다.</p>
+        <div class="setting-row"><span class="k">매수 방식</span>
+          <select id="set-buy-mode">
+            <option value="always">계속 매수</option>
+            <option value="cash">있는 돈만</option>
+            <option value="sell">매도만</option>
+          </select>
+        </div>
+        <p class="note" id="buy-mode-note"></p>
+        <div class="setting-row"><span class="k">추가 투입금</span><input id="set-extra" type="number" step="1" min="0" /></div>
+        <label class="check"><input type="checkbox" id="set-extra-shot" /> 추가 투입금도 1회 매수금에 반영</label>
+        <div class="setting-row"><span class="k">남은 돈</span><span id="v-cash-left"></span></div>
+        <div class="setting-row"><span class="k">다음 매수 한도</span><span id="v-next-budget"></span></div>
       </article>
       <article class="card rank-card">
         <button type="button" class="rank-toggle" id="btn-order-hist" aria-expanded="false">
@@ -668,13 +678,6 @@
         <div class="setting-row"><span class="k">떨 계단 주수</span><input id="set-tt-qty" type="number" min="0" max="20" /></div>
         <div class="setting-row"><span class="k">떨 1회 / 복리 기준</span><span><span id="v-J16"></span> · <span id="v-I16"></span></span></div>
         <div class="setting-row"><span class="k">떨 시드 사용</span><span><span id="v-K16"></span> · <span id="v-L16"></span></span></div>
-        <div class="setting-row"><span class="k">떨사 1회 매수금</span>
-          <select id="set-j16">
-            <option value="cap">상한O</option>
-            <option value="loan">상한X</option>
-          </select>
-        </div>
-        <label class="check"><input type="checkbox" id="set-f8" /> 시트 마지막 분할 제한</label>
         <p class="note">입력한 값만 저장됩니다. 수량은 내림, 매도 단가는 LP입니다.</p>
         </div>
       </article>
@@ -733,8 +736,8 @@
       <div class="num-pop-grid" id="num-pop-grid"></div>
     </div>
   </div>
-  <script src="engine.js?v=20261215b"></script>
+  <script src="engine.js?v=20261216a"></script>
   <script src="seed.js?v=20260924c"></script>
-  <script src="app.js?v=20261215e"></script>
+  <script src="app.js?v=20261216a"></script>
 </body>
 </html>
