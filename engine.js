@@ -810,6 +810,13 @@
     d.B19 = d.C19 ? excelRoundDown(d.udBudget / d.C19, 0) : 0;
   }
 
+  // 매수 설정을 바꾼 날까지는 새 설정으로 주문한 적이 없다. 사지 않은 매수를 적지 않는다.
+  function beforeBuyChange(state, sug, date) {
+    var from = state.settings.buyChangedClose;
+    if (!sug || sug.type !== "매수" || !from || date > from) return sug;
+    return { type: "", reason: "매수 설정을 바꾸기 전 날 · 매수 안 적음" };
+  }
+
   function suggestForSession(state, which, session) {
     if (!session || !session.date) return { type: "", reason: "날짜 없음", date: "" };
     if (session.missing) return { type: "", reason: "해당 날짜 종가 없음", date: session.date };
@@ -829,6 +836,7 @@
     var d = compute(virt, { skipSuggest: true });
     setDayBudget(virt, d, session.date);
     var sug = which === "tteol" ? suggestTteol(virt, d) : suggestUpdown(virt, d);
+    sug = beforeBuyChange(state, sug, session.date);
     if (!sug) sug = { type: "", reason: "체결 없음" };
     sug.date = session.date;
     return sug;
@@ -858,6 +866,7 @@
       var d = compute(virt, { skipSuggest: true });
       setDayBudget(virt, d, session.date);
       var sug = which === "tteol" ? suggestTteol(virt, d) : suggestUpdown(virt, d);
+      sug = beforeBuyChange(state, sug, session.date);
       if (sug && sug.type) {
         sug.date = session.date;
         return sug;
@@ -1475,6 +1484,19 @@
     }
   }
 
+  // 계속 매수에서 남은 돈이 모자라면 그만큼 새로 입금한 돈이다. 추가 투입금에 더해 남은 돈을 0으로 맞춘다.
+  function topUpExtra(state) {
+    var s = state.settings;
+    if (buyModeOf(s) !== "always" || s.udNoCashLimit) return 0;
+    var cash = compute(state, { skipSuggest: true }).cash;
+    if (!(cash < -0.005)) return 0;
+    var add = excelRoundUp(-cash, 2);
+    s.extraFund = excelRound(extraFundOf(s) + add, 2);
+    if (!s.fieldRev || typeof s.fieldRev !== "object") s.fieldRev = {};
+    s.fieldRev.extraFund = Date.now();
+    return add;
+  }
+
   function applySuggested(state, which, opts) {
     var out = compute(state, opts);
     var sug = which === "tteol" ? out.suggestedTt : out.suggestedUd;
@@ -1488,6 +1510,8 @@
       return String(t.pot) === String(sug.pot);
     });
     if (already) return { ok: false, reason: "이미 반영된 체결" };
+    // 팔기 전에 모자라던 돈도 이미 입금한 돈이라 먼저 더한다
+    var added = topUpExtra(state);
 
     if (which === "tteol") {
       state.tteolTrades.unshift({
@@ -1521,7 +1545,8 @@
         cycle: sug.cycle,
       });
     }
-    return { ok: true, trade: sug };
+    added = excelRound(added + topUpExtra(state), 2);
+    return { ok: true, trade: sug, extraAdded: added };
   }
 
   function transferOneRank(state) {
@@ -1697,6 +1722,7 @@
     previousTradingDate: previousTradingDate,
     nextTradingDate: nextTradingDate,
     applySuggested: applySuggested,
+    topUpExtra: topUpExtra,
     recomputeFromEdit: recomputeFromEdit,
     acceptCloseRevision: acceptCloseRevision,
     closeCopiedFrom: closeCopiedFrom,

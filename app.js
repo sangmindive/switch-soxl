@@ -1438,8 +1438,12 @@
     return money(sum);
   }
 
+  function extraText(r) {
+    return r.extraAdded > 0 ? " · 추가 투입금 +" + money(r.extraAdded) : "";
+  }
+
   var BUY_MODE_NOTES = {
-    always: "현금이 없어도 계속 삽니다. 모자라는 돈은 직접 넣어야 합니다.",
+    always: "현금이 없어도 계속 삽니다. 모자라는 돈은 증권사에 직접 입금해야 합니다. 체결을 적을 때 모자란 만큼 추가 투입금이 자동으로 늘어납니다.",
     cash: "남은 돈 안에서만 삽니다. 업다운이 먼저이고 나머지로 떨을 삽니다. 돈이 없으면 쉬고, 팔려서 돈이 생기면 다시 삽니다.",
     sell: "매수는 하지 않고 매도만 합니다. 장부에도 매수를 적지 않습니다.",
   };
@@ -4500,6 +4504,7 @@
       return t.date && t.date <= basis;
     });
     var h = histLadderNow();
+    virt.settings.buyChangedClose = "";
     virt.settings.udLadderCount = h.udLadderCount;
     virt.settings.udStepQty = h.udStepQty;
     virt.settings.tteolLadderCount = h.tteolLadderCount;
@@ -5263,6 +5268,33 @@
     s.tteolLadderCount = parseInt(document.getElementById("set-tt-steps").value, 10) || 0;
     s.udStepQty = parseInt(document.getElementById("set-ud-qty").value, 10) || 0;
     s.tteolStepQty = parseInt(document.getElementById("set-tt-qty").value, 10) || 0;
+    var closeDate = (state.market && state.market.closeDate) || "";
+    var buyChanged =
+      E.buyModeOf(prev) !== E.buyModeOf(s) ||
+      ["capital", "seedSplit", "seedSplitFixed"].some(function (k) { return prev[k] !== s[k]; }) ||
+      (Number(prev.extraFund) || 0) !== s.extraFund ||
+      !!prev.extraInShot !== s.extraInShot;
+    if (buyChanged && closeDate) {
+      var was = E.clone(state);
+      was.settings = prev;
+      var pend = E.compute(was, suggestOpts());
+      if (pend.suggestedUd.type === "매수" || pend.suggestedTt.type === "매수") {
+        var go = confirm("아직 장부에 안 적은 매수가 있습니다 (" + closeDate + ").\n\n실제로 샀으면 [취소]를 누르고, 주문 탭에서 체결 반영을 먼저 누르세요.\n\n사지 않았으면 [확인]을 누르세요. 그 매수는 적지 않고 설정을 바꿉니다.");
+        if (!go) {
+          Object.keys(s).forEach(function (k) { delete s[k]; });
+          Object.assign(s, prev);
+          render();
+          return;
+        }
+      }
+      s.buyChangedClose = closeDate;
+    }
+    // 손으로 적은 매수 때문에 모자란 돈이 남아 있으면 멈출 때 한 번 더 맞춘다
+    if (E.buyModeOf(prev) === "always" && E.buyModeOf(s) !== "always" && (Number(prev.extraFund) || 0) === s.extraFund) {
+      var book = E.clone(state);
+      book.settings = E.clone(prev);
+      if (E.topUpExtra(book) > 0) s.extraFund = book.settings.extraFund;
+    }
     if (!s.fieldRev || typeof s.fieldRev !== "object") s.fieldRev = {};
     var stamped = Date.now();
     Object.keys(s).forEach(function (k) {
@@ -5902,7 +5934,7 @@
       var r = E.applySuggested(state, "ud", suggestOpts());
       maybeAutoTransfer();
       persist();
-      toast(r.ok ? "업다운 " + r.trade.type + " 반영 · " + (r.trade.date || "") : r.reason);
+      toast(r.ok ? "업다운 " + r.trade.type + " 반영 · " + (r.trade.date || "") + extraText(r) : r.reason);
     };
     document.getElementById("btn-fill-tt").onclick = function () {
       if (isEscapeView()) {
@@ -5912,7 +5944,7 @@
       var r = E.applySuggested(state, "tteol", suggestOpts());
       maybeAutoTransfer();
       persist();
-      toast(r.ok ? "떨사오팔 " + r.trade.type + " 반영 · " + (r.trade.date || "") : r.reason);
+      toast(r.ok ? "떨사오팔 " + r.trade.type + " 반영 · " + (r.trade.date || "") + extraText(r) : r.reason);
     };
     document.getElementById("btn-transfer").onclick = function () {
       if (isEscapeView()) {
