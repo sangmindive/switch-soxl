@@ -336,7 +336,7 @@ function applyQuote(state, q) {
       if (row && row.date === sessionDate) priorClose = Number(row.close);
     });
     var revising = priorClose != null && Math.abs(priorClose - officialClose) > 1e-4;
-    if (!revising || E.acceptCloseRevision(priorClose, officialClose, sessionDate, latest, true)) {
+    if (!revising || E.acceptCloseRevision(priorClose, officialClose, sessionDate, latest, true, state.closeDb)) {
       if (revising) E.retargetBooks(state, sessionDate, priorClose, officialClose);
       state.closeDb = upsertClose(state.closeDb, sessionDate, officialClose);
       state.market.closeHistory = upsertClose(state.market.closeHistory, sessionDate, officialClose);

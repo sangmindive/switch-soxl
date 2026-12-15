@@ -1,0 +1,24 @@
+name: Ledger check
+
+on:
+  schedule:
+    # 08:30 KST (after the 07:00 auto fill) and 17:30 KST (after US midnight, when bad quotes showed up).
+    - cron: "30 23 * * *"
+    - cron: "30 8 * * *"
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check past records, fill prices and holdings
+        env:
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+          GIST_ID: ${{ secrets.GIST_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: node ledger-check-gist.js

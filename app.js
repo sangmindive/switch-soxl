@@ -88,6 +88,9 @@
   var pushQueued = false;
   var pullQueued = false;
   var firstSyncDone = false;
+  // Closes from a live quote are only trusted once this device holds the ledger's latest closes.
+  // A device that has been closed for days would otherwise judge a quote against stale data.
+  var closesPulled = false;
   var autoFillTimer = null;
   var autoFillBusy = false;
   var fillAsOf = "";
@@ -1142,6 +1145,7 @@
     return fetch("https://api.github.com/gists/" + cfg.gistId, { headers: gistHeaders(cfg.token) })
       .then(readGistResponse)
       .then(function (gist) {
+        closesPulled = true;
         var escChanged = ingestEscapeGist(gist);
         var remote = readRemoteState(gist);
         if (!remote) {
@@ -4929,6 +4933,24 @@
     }
   }
 
+  function closeOnDate(date) {
+    var rows = state.closeDb || [];
+    for (var i = 0; i < rows.length; i++) if (rows[i] && rows[i].date === date) return Number(rows[i].close);
+    return NaN;
+  }
+
+  // LOC fills happen at the session close, so a fill priced away from that day's close needs a look.
+  function closeGapTag(t) {
+    if (!t || (t.type !== "매수" && t.type !== "매도")) return "";
+    // Only recent fills: older gaps are settled history (e.g. intentional limit sells).
+    var from = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);
+    if (t.date < from) return "";
+    var c = closeOnDate(t.date);
+    var px = Number(t.price);
+    if (!isFinite(c) || c <= 0 || !isFinite(px) || Math.abs(px - c) <= 0.005) return "";
+    return "<span class='log-warn' title='이날 종가와 체결가가 달라요'>⚠ 종가 " + usd(c) + "</span>";
+  }
+
   function latestJournalDate() {
     var best = "";
     function scan(list) {
@@ -4988,7 +5010,7 @@
           [
             logEdit("ud", idx, "type", "<span class='pill " + logTypeClass(t.type) + "'>" + t.type + "</span>", "type"),
             logEdit("ud", idx, "pot", String(t.pot), "num"),
-            logEdit("ud", idx, "price", usd(t.price), "num"),
+            logEdit("ud", idx, "price", usd(t.price), "num") + closeGapTag(t),
             logEdit("ud", idx, "qty", t.qty + "주", "num"),
             "<span>보유 " + logEdit("ud", idx, "holdQty", String(hold), "num") + "</span>",
             logEdit("ud", idx, "avg", avg, "num"),
@@ -5058,7 +5080,7 @@
           [
             logEdit("tt", idx, "type", "<span class='pill " + logTypeClass(t.type) + "'>" + t.type + "</span>", "type"),
             logEdit("tt", idx, "rank", String(t.rank), "num"),
-            logEdit("tt", idx, "price", usd(t.price), "num"),
+            logEdit("tt", idx, "price", usd(t.price), "num") + closeGapTag(t),
             logEdit("tt", idx, "qty", t.qty + "주", "num"),
             "<span>보유 " + hold + "</span>",
             "<span>" + avg + "</span>",
@@ -6121,13 +6143,19 @@
 
   var quoteBusy = false;
 
+  function closesTrusted() {
+    var cfg = loadSyncCfg();
+    if (!cfg.token || !cfg.gistId) return true;
+    return closesPulled;
+  }
+
   function rememberClose(m, date, close, settle) {
     if (!date || !isFinite(close) || close <= 0 || !closeIsFinal(date)) return false;
     m.closeHistory = m.closeHistory || [];
     for (var i = 0; i < m.closeHistory.length; i++) {
       if (m.closeHistory[i].date === date) {
         if (near(m.closeHistory[i].close, close, 1e-6)) return false;
-        if (!closeRevisionOk(m.closeHistory[i].close, close, settle, date)) return false;
+        if (!closeRevisionOk(m.closeHistory[i].close, close, settle, date, m.closeHistory)) return false;
         var oldClose = Number(m.closeHistory[i].close);
         m.closeHistory[i].close = close;
         if (m === state.market) E.retargetBooks(state, date, oldClose, close);
@@ -6149,7 +6177,7 @@
     for (var i = 0; i < state.closeDb.length; i++) {
       if (state.closeDb[i].date === date) {
         if (near(state.closeDb[i].close, close, 1e-6)) return false;
-        if (!closeRevisionOk(state.closeDb[i].close, close, settle, date)) return false;
+        if (!closeRevisionOk(state.closeDb[i].close, close, settle, date, state.closeDb)) return false;
         var oldClose = Number(state.closeDb[i].close);
         state.closeDb[i].close = close;
         E.retargetBooks(state, date, oldClose, close);
@@ -6164,9 +6192,9 @@
     return true;
   }
 
-  function closeRevisionOk(oldClose, nextClose, settle, date) {
+  function closeRevisionOk(oldClose, nextClose, settle, date, list) {
     var latest = state.market && state.market.closeDate;
-    return E.acceptCloseRevision(oldClose, nextClose, date, latest, !!settle);
+    return E.acceptCloseRevision(oldClose, nextClose, date, latest, !!settle, list);
   }
 
   function patchCloseRow(list, date, close) {
@@ -6291,6 +6319,14 @@
       state.market.phase = q.phase;
       quoteDirty = true;
     }
+    if (!closesTrusted()) {
+      if (quoteDirty) persist({ sync: false, keepRev: true });
+      return;
+    }
+    // Only the evening after-hours quote may correct a session's official close. Overnight and
+    // pre-market quotes can pair the latest close with an older session date.
+    // A quote whose previous close equals its last close has lost track of which session it describes.
+    var settleOk = q.phase === "POST_MKT" && !(isFinite(q.prevClose) && near(q.lastClose, q.prevClose, 1e-4));
     var curClose = state.market.lastClose;
     var publishClose = false;
     if (q.phase && q.phase !== "REG_MKT" && q.sessionDate && isFinite(q.prevClose) && q.prevClose > 0) {
@@ -6307,7 +6343,7 @@
     if (canRollClose) {
       if (restorePrevClose(q.sessionDate, q.lastClose, q.prevClose)) closeDirty = true;
       var expectedPrev = E.previousTradingDate(q.sessionDate);
-      if (rememberClose(state.market, q.sessionDate, q.lastClose, true)) {
+      if (rememberClose(state.market, q.sessionDate, q.lastClose, settleOk)) {
         closeDirty = true;
         publishClose = true;
       }
@@ -6354,7 +6390,7 @@
       closeDirty = true;
     }
     if (q.phase && q.phase !== "REG_MKT" && closeIsFinal(q.sessionDate) && isFinite(q.lastClose) && q.lastClose > 0 && !echoed) {
-      if (recordCloseDb(q.sessionDate, q.lastClose, true)) {
+      if (recordCloseDb(q.sessionDate, q.lastClose, settleOk)) {
         closeDirty = true;
         publishClose = true;
       }

@@ -987,12 +987,17 @@
     });
   }
 
-  function retargetCloseFills(book, date, oldClose, nextClose) {
+  // Automatic close fixes may only nudge fills by cents. A bigger jump is a bad quote, not an official revision:
+  // leave the fill alone and let the log flag the gap for the user.
+  var AUTO_RETARGET_MAX = 0.05;
+
+  function retargetCloseFills(book, date, oldClose, nextClose, force) {
     if (!book || !date) return false;
     oldClose = Number(oldClose);
     nextClose = Number(nextClose);
     if (!isFiniteNumber(oldClose) || !isFiniteNumber(nextClose) || oldClose <= 0 || nextClose <= 0) return false;
     if (Math.abs(oldClose - nextClose) <= 1e-6) return false;
+    if (!force && Math.abs(oldClose - nextClose) > AUTO_RETARGET_MAX + 1e-9) return false;
     var feeRate = book.settings && book.settings.fee;
     var changed = false;
     function patch(list, side) {
@@ -1018,24 +1023,38 @@
     return changed;
   }
 
-  function acceptCloseRevision(oldClose, nextClose, date, latestDate, settle) {
+  // A revision that equals another day's close is a copied quote (e.g. the next session's close arriving
+  // under an older session date after midnight ET), never an official correction.
+  function closeCopiedFrom(list, date, close) {
+    var n = Number(close);
+    if (!list || !isFiniteNumber(n)) return "";
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      if (!r || !r.date || r.date === date) continue;
+      if (Math.abs(Number(r.close) - n) <= 1e-4) return r.date;
+    }
+    return "";
+  }
+
+  function acceptCloseRevision(oldClose, nextClose, date, latestDate, settle, list) {
     var oldN = Number(oldClose);
     var nextN = Number(nextClose);
     if (!isFiniteNumber(oldN) || !isFiniteNumber(nextN) || oldN <= 0 || nextN <= 0) return false;
     if (Math.abs(oldN - nextN) <= 1e-6) return false;
+    if (list && closeCopiedFrom(list, date, nextN)) return false;
     if (date && latestDate && String(date) < String(latestDate)) return Math.abs(oldN - nextN) <= 0.05;
     if (settle) return true;
     return Math.abs(oldN - nextN) <= 0.05;
   }
 
-  function retargetBooks(state, date, oldClose, nextClose) {
+  function retargetBooks(state, date, oldClose, nextClose, force) {
     if (!state) return false;
     var changed = false;
     var seen = [];
     function once(book) {
       if (!book || seen.indexOf(book) !== -1) return;
       seen.push(book);
-      if (retargetCloseFills(book, date, oldClose, nextClose)) changed = true;
+      if (retargetCloseFills(book, date, oldClose, nextClose, force)) changed = true;
     }
     once(state);
     var accounts = state.accounts || {};
@@ -1289,7 +1308,7 @@
       if (!row || !row.date || seen[row.date]) return;
       if (Math.abs(Number(row.close) - 103.24) > 1e-4) return;
       seen[row.date] = 1;
-      if (retargetBooks(state, row.date, 103.4, 103.24)) changed = true;
+      if (retargetBooks(state, row.date, 103.4, 103.24, true)) changed = true;
     });
     return changed;
   }
@@ -1600,6 +1619,7 @@
     applySuggested: applySuggested,
     recomputeFromEdit: recomputeFromEdit,
     acceptCloseRevision: acceptCloseRevision,
+    closeCopiedFrom: closeCopiedFrom,
     retargetBooks: retargetBooks,
     repairSpikedCloses: repairSpikedCloses,
     repairOffCentPrices: repairOffCentPrices,

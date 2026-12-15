@@ -1138,3 +1138,14 @@ table.sheet tr.ladder-sell td { background: #fffafa; }
   word-break: break-all;
 }
 .hidden { display: none !important; }
+
+.log-warn {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #fde8e8;
+  color: #b42318;
+  font-size: 0.85em;
+  font-weight: 600;
+  white-space: nowrap;
+}
