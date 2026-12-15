@@ -1339,6 +1339,13 @@
         if (!readRemoteState(gist)) throw new Error("이 ID에는 장부가 없습니다");
         var cfg = { token: cur.token, gistId: gistId };
         saveSyncCfg(cfg);
+        // 다른 장부로 옮기는 것이므로, 이 기기에 밀려 있던 수정은 새 장부에 섞지 않고 새 장부를 그대로 받는다.
+        if (cur.gistId !== gistId) {
+          clearTimeout(pushTimer);
+          pushQueued = false;
+          setPending(false);
+          setEscapePending(false);
+        }
         document.getElementById("sync-code").value = encodePair(cfg);
         renderSyncUi();
         return pullRemote().then(function () {
