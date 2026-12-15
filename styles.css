@@ -37,7 +37,8 @@ body {
   padding-bottom: calc(var(--nav-h) + 20px);
 }
 .escape-book { display: none; }
-.app.esc-view .switch-book { display: none; }
+.app.esc-view .switch-book,
+.app.esc-view #card-buy-mode { display: none; }
 .app.esc-view .escape-book { display: contents; }
 .app.esc-view .journal-seg,
 .app.esc-view .j-ud-title,

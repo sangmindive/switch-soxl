@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="icon-192.png" />
   <link rel="icon" href="icon-192.png" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-  <link rel="stylesheet" href="styles.css?v=20261215b" />
+  <link rel="stylesheet" href="styles.css?v=20261216b" />
 </head>
 <body>
   <div class="app">
@@ -475,20 +475,6 @@
         </div>
         <p class="note">업다운 0 + 떨 잔여일 때 랭크가 뜹니다. 로그 구분은 떨.</p>
       </article>
-      <article class="card">
-        <div class="setting-row"><span class="k">매수 방식</span>
-          <select id="set-buy-mode">
-            <option value="always">계속 매수</option>
-            <option value="cash">있는 돈만</option>
-            <option value="sell">매도만</option>
-          </select>
-        </div>
-        <p class="note" id="buy-mode-note"></p>
-        <div class="setting-row"><span class="k">추가 투입금</span><input id="set-extra" type="number" step="1" min="0" /></div>
-        <label class="check"><input type="checkbox" id="set-extra-shot" /> 추가 투입금도 1회 매수금에 반영</label>
-        <div class="setting-row"><span class="k">남은 돈</span><span id="v-cash-left"></span></div>
-        <div class="setting-row"><span class="k">다음 매수 한도</span><span id="v-next-budget"></span></div>
-      </article>
       <article class="card rank-card">
         <button type="button" class="rank-toggle" id="btn-order-hist" aria-expanded="false">
           <span>주문 이력</span>
@@ -641,6 +627,26 @@
         <p class="note">켜면 매일 08:30과 17:30(한국시간)에 1번·2번 계좌의 장부를 점검합니다. 지난 기록이 바뀌었거나, 체결가가 종가와 다르거나, 보유 수량이 맞지 않으면 텔레그램으로 보냅니다. 끄면 알림이 오지 않습니다.</p>
         </div>
       </article>
+      <article class="card rank-card" id="card-buy-mode">
+        <button type="button" class="rank-toggle" id="btn-fold-buy" aria-expanded="true">
+          <span>매수 방식</span>
+          <span class="rank-arrow" aria-hidden="true">▲</span>
+        </button>
+        <div id="fold-buy-wrap" class="set-fold">
+        <div class="setting-row"><span class="k">매수 방식</span>
+          <select id="set-buy-mode">
+            <option value="always">계속 매수</option>
+            <option value="cash">있는 돈만</option>
+            <option value="sell">매도만</option>
+          </select>
+        </div>
+        <p class="note" id="buy-mode-note"></p>
+        <div class="setting-row"><span class="k">추가 투입금</span><input id="set-extra" type="number" step="1" min="0" /></div>
+        <label class="check"><input type="checkbox" id="set-extra-shot" /> 추가 투입금도 1회 매수금에 반영</label>
+        <div class="setting-row"><span class="k">남은 돈</span><span id="v-cash-left"></span></div>
+        <div class="setting-row"><span class="k">다음 매수 한도</span><span id="v-next-budget"></span></div>
+        </div>
+      </article>
       <article class="card rank-card">
         <button type="button" class="rank-toggle" id="btn-fold-split" aria-expanded="true">
           <span>분할 / 복리</span>
@@ -738,6 +744,6 @@
   </div>
   <script src="engine.js?v=20261216a"></script>
   <script src="seed.js?v=20260924c"></script>
-  <script src="app.js?v=20261216a"></script>
+  <script src="app.js?v=20261216b"></script>
 </body>
 </html>
