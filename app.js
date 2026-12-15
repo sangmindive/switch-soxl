@@ -151,6 +151,7 @@
     root.barLeftOff = !!root.barLeftOff;
     root.barRightOff = !!root.barRightOff;
     root.autoFill = !!root.autoFill;
+    root.ledgerCheck = !!root.ledgerCheck;
     if (!root.autoFillLast) root.autoFillLast = "";
     if (!root.autoFillEmptyClose) root.autoFillEmptyClose = "";
     if (root.view !== "1" && root.view !== "2" && root.view !== "escape") root.view = root.accountId || "1";
@@ -247,7 +248,10 @@
         if (t && t.id) cur[t.id] = JSON.stringify(t);
       });
     });
+    var checkWas = !!(state && state.ledgerCheck);
+    var checkAt = Number(state && state.ledgerCheckAt) || 0;
     state = attachAccounts(JSON.parse(JSON.stringify(snap.state)));
+    state.ledgerCheckAt = state.ledgerCheck !== checkWas ? Date.now() : checkAt;
     // 되돌린 기록은 지금 시각으로 표시해야 동기화 때 되돌리기 전 값이 다시 덮어쓰지 않는다
     var now = Date.now();
     eachTradeList(state, function (list) {
@@ -939,6 +943,8 @@
       barRightOff: !!copy.barRightOff,
       barRev: Number(copy.barRev) || 0,
       autoFill: !!copy.autoFill,
+      ledgerCheck: !!copy.ledgerCheck,
+      ledgerCheckAt: Number(copy.ledgerCheckAt) || 0,
       autoFillLast: copy.autoFillLast || "",
       autoFillEmptyClose: copy.autoFillEmptyClose || "",
       telegramSentClose: copy.telegramSentClose || "",
@@ -981,6 +987,10 @@
     } else {
       next.autoFill = !!barSrc.autoFill;
     }
+    var lCheckAt = Number(local.ledgerCheckAt) || 0;
+    var rCheckAt = Number(remote.ledgerCheckAt) || 0;
+    next.ledgerCheck = lCheckAt > rCheckAt ? !!local.ledgerCheck : !!remote.ledgerCheck;
+    next.ledgerCheckAt = Math.max(lCheckAt, rCheckAt);
     var lDay = local.autoFillLast || "";
     var rDay = remote.autoFillLast || "";
     var fillSrc = lDay > rDay ? local : rDay > lDay ? remote : remoteRev > localRev ? remote : local;
@@ -1881,6 +1891,8 @@
     if (rightOffEl) rightOffEl.checked = !!state.barRightOff;
     var autoFillEl = document.getElementById("set-auto-fill");
     if (autoFillEl) autoFillEl.checked = !!state.autoFill;
+    var ledgerCheckEl = document.getElementById("set-ledger-check");
+    if (ledgerCheckEl) ledgerCheckEl.checked = !!state.ledgerCheck;
     markPresetButtons();
     fillText("v-ud-orders", src.settings.udLadderCount);
     fillText("v-ud-step", src.settings.udStepQty);
@@ -5145,6 +5157,10 @@
       state.autoFillAt = Date.now();
     }
     state.autoFill = autoFill;
+    var checkEl = document.getElementById("set-ledger-check");
+    var ledgerCheck = !!(checkEl && checkEl.checked);
+    if (!!state.ledgerCheck !== ledgerCheck) state.ledgerCheckAt = Date.now();
+    state.ledgerCheck = ledgerCheck;
     if (autoFill) fillAsOf = "";
     scheduleAutoFill();
     if (turnedOn) maybeCatchUpAutoFill();
@@ -5753,7 +5769,7 @@
     ].forEach(function (id) {
       document.getElementById(id).addEventListener("change", readSettingsFromForm);
     });
-    ["set-fixed", "set-blocked", "set-f8", "set-auto", "set-auto-fill", "set-sell-loss", "set-bar-left-off", "set-bar-right-off"].forEach(function (id) {
+    ["set-fixed", "set-blocked", "set-f8", "set-auto", "set-auto-fill", "set-ledger-check", "set-sell-loss", "set-bar-left-off", "set-bar-right-off"].forEach(function (id) {
       document.getElementById(id).addEventListener("change", readSettingsFromForm);
     });
 

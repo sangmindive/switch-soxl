@@ -627,6 +627,8 @@
         </div>
         <label class="check"><input type="checkbox" id="set-auto-fill" /> 자동 기입</label>
         <p class="note">매일 07:00(한국시간)에 상단 계좌의 업다운·떨 체결을 기입합니다. 미사용 칸은 건너뜁니다. PC가 꺼져 있어도 GitHub가 gist에 반영하고, 일지에 행이 추가되면 텔레그램으로 보냅니다.</p>
+        <label class="check"><input type="checkbox" id="set-ledger-check" /> 장부점검</label>
+        <p class="note">켜면 매일 08:30과 17:30(한국시간)에 1번·2번 계좌의 장부를 점검합니다. 지난 기록이 바뀌었거나, 체결가가 종가와 다르거나, 보유 수량이 맞지 않으면 텔레그램으로 보냅니다. 끄면 알림이 오지 않습니다.</p>
         </div>
       </article>
       <article class="card rank-card">
@@ -733,6 +735,6 @@
   </div>
   <script src="engine.js?v=20261215b"></script>
   <script src="seed.js?v=20260924c"></script>
-  <script src="app.js?v=20261215b"></script>
+  <script src="app.js?v=20261215c"></script>
 </body>
 </html>

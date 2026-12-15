@@ -3,6 +3,7 @@
  * 1) 지난 기록이 바뀌거나 지워지면 알림 (직접 고친 것도 알림: 맞으면 무시)
  * 2) 체결가가 그날 종가(Yahoo, 앱과 별개 출처)와 다르면 알림 (LOC는 종가 체결)
  * 3) 업다운 보유 수량이 매수·매도 합과 안 맞거나, 떨 랭크 수량이 음수면 알림
+ * 사이트 설정의 "장부점검"(state.ledgerCheck)이 켜져 있을 때만 알린다. 꺼져 있으면 기준만 조용히 갱신한다.
  * 같은 문제는 한 번만 알린다. 기준은 gist의 switch-ledger-check.json에 둔다.
  */
 "use strict";
@@ -258,7 +259,10 @@ async function main() {
     console.log((sent[x.key] ? "  (sent) " : "  NEW ") + x.text);
   });
 
-  if (fresh.length && process.env.LEDGER_CHECK_DRY !== "1") {
+  var on = state.ledgerCheck === true;
+  if (!on) console.log("ledgerCheck off · no alert");
+
+  if (on && fresh.length && process.env.LEDGER_CHECK_DRY !== "1") {
     var head = prev ? "⚠ 장부 점검: 확인이 필요한 기록 " + fresh.length + "건" : "장부 점검 시작: 지금 남아 있는 문제 " + fresh.length + "건";
     var body = fresh.slice(0, 25).map(function (x) {
       return "• " + x.text;
@@ -270,7 +274,8 @@ async function main() {
 
   var keep = {};
   out.issues.forEach(function (x) {
-    keep[x.key] = sent[x.key] || Date.now();
+    // 꺼진 동안 발견한 문제는 보낸 것으로 치지 않는다. 켰을 때 아직 남아 있으면 그때 알린다.
+    if (on || sent[x.key]) keep[x.key] = sent[x.key] || Date.now();
   });
   var next = { checkedAt: new Date().toISOString(), closeDate: out.closeDate, records: out.snapshot, alerted: keep };
   if (process.env.LEDGER_CHECK_DRY === "1") return;
