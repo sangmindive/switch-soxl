@@ -411,7 +411,7 @@ async function main() {
   }
 
   var token = process.env.GIST_TOKEN || process.env.GH_TOKEN || "";
-  var gistId = process.env.GIST_ID || "bd19f426b2bf612bda5de2bb35d97539";
+  var gistId = process.env.GIST_ID || "";
   if (!token) throw new Error("GIST_TOKEN missing");
   if (!gistId) throw new Error("GIST_ID missing");
   var res = await fetch("https://api.github.com/gists/" + gistId, { headers: gistHeaders(token) });

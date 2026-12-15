@@ -1324,7 +1324,41 @@
       });
   }
 
+  // 이미 연결된 기기에서 장부 ID만 바꾼다. 장부가 실제로 읽힐 때만 저장한다.
+  function switchGistId(gistId) {
+    var cur = loadSyncCfg();
+    if (!cur.token) {
+      setSyncMsg("먼저 토큰으로 연결된 기기에서만 장부 ID를 바꿀 수 있습니다.", false);
+      toast("이 기기는 아직 연결되지 않았습니다");
+      return;
+    }
+    setSyncMsg("새 장부 확인 중…");
+    fetch("https://api.github.com/gists/" + gistId, { headers: gistHeaders(cur.token) })
+      .then(readGistResponse)
+      .then(function (gist) {
+        if (!readRemoteState(gist)) throw new Error("이 ID에는 장부가 없습니다");
+        var cfg = { token: cur.token, gistId: gistId };
+        saveSyncCfg(cfg);
+        document.getElementById("sync-code").value = encodePair(cfg);
+        renderSyncUi();
+        return pullRemote().then(function () {
+          setSyncMsg("새 장부로 연결됨 · ID 끝자리 " + gistId.slice(-4), true);
+          toast("새 장부로 연결됐습니다");
+        });
+      })
+      .catch(function (err) {
+        var msg = (err && err.message) || "네트워크";
+        setSyncMsg("장부를 바꾸지 못했습니다 · " + msg, false);
+        toast("장부를 바꾸지 못했습니다 · " + msg);
+      });
+  }
+
   function joinSyncFromCode() {
+    var rawCode = document.getElementById("sync-code").value.trim();
+    if (/^[0-9a-f]{32}$/i.test(rawCode)) {
+      switchGistId(rawCode.toLowerCase());
+      return;
+    }
     try {
       var cfg = decodePair(document.getElementById("sync-code").value);
       saveSyncCfg(cfg);

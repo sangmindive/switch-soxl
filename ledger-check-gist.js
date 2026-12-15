@@ -224,8 +224,9 @@ async function sendTelegram(text) {
 
 async function main() {
   var token = process.env.GIST_TOKEN || process.env.GH_TOKEN || "";
-  var gistId = process.env.GIST_ID || "bd19f426b2bf612bda5de2bb35d97539";
+  var gistId = process.env.GIST_ID || "";
   if (!token) throw new Error("GIST_TOKEN missing");
+  if (!gistId) throw new Error("GIST_ID missing");
   var res = await fetch("https://api.github.com/gists/" + gistId, { headers: gistHeaders(token) });
   if (!res.ok) throw new Error("gist get " + res.status);
   var gist = await res.json();
@@ -255,9 +256,7 @@ async function main() {
     return !sent[x.key];
   });
   console.log("issues " + out.issues.length + ", new " + fresh.length);
-  out.issues.forEach(function (x) {
-    console.log((sent[x.key] ? "  (sent) " : "  NEW ") + x.text);
-  });
+  // 저장소가 공개라 실행 로그도 공개다. 거래 내용은 로그에 남기지 않는다.
 
   var on = state.ledgerCheck === true;
   if (!on) console.log("ledgerCheck off · no alert");
