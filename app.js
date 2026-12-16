@@ -1716,18 +1716,17 @@
     var parts = [];
     var r = E.applySuggested(state, "ud");
     if (r.ok) {
-      maybeAutoTransfer();
       parts.push("업다운 " + r.trade.type);
     } else if (r.reason && (r.reason.indexOf("당일") === 0 || r.reason.indexOf("이미") === 0)) {
       parts.push("업다운 있음");
     }
     var r2 = E.applySuggested(state, "tteol");
     if (r2.ok) {
-      maybeAutoTransfer();
       parts.push("떨 " + r2.trade.type);
     } else if (r2.reason && (r2.reason.indexOf("당일") === 0 || r2.reason.indexOf("이미") === 0)) {
       parts.push("떨 있음");
     }
+    if (r.ok || r2.ok) maybeAutoTransfer();
     queueFillLines(linesAfter(book, "업다운", state.updownTrades, beforeUd).concat(linesAfter(book, "떨", state.tteolTrades, beforeTt)));
     return parts.length ? parts.join(" · ") : "제안 없음";
   }
@@ -4633,7 +4632,7 @@
     document.getElementById("sug-ud").innerHTML = sugHtml("업다운", ud, ud.date || date, "ud");
     document.getElementById("sug-tt").innerHTML = sugHtml("떨사오팔", tt, tt.date || date, "tt");
     var canMove = out.C54 !== "" && out.C54 != null;
-    document.getElementById("v-C54").textContent = canMove ? "랭크 " + out.C54 : "";
+    document.getElementById("v-C54").textContent = !canMove ? "" : out.B13 === 0 ? "남은 랭크 " + out.openRanks.length + "개 전부" : "랭크 " + out.C54;
     document.getElementById("v-B54").textContent = canMove ? state.market.closeDate : "";
     document.getElementById("btn-transfer").disabled = !canMove;
   }
@@ -5323,12 +5322,11 @@
     if (isEscapeView()) return;
     if (!state.settings.autoTransfer) return;
     var guard = 0;
-    while (guard < 20) {
-      var out = E.compute(state);
-      if (out.C54 === "" || out.C54 == null) break;
-      var r = E.transferOneRank(state);
-      if (!r.ok) break;
-      guard += 1;
+    // 그날 팔린 떨을 먼저 적어야 한다. 옮긴 랭크는 떨 매도로 적을 수 없다.
+    var tt = E.compute(state, suggestOpts()).suggestedTt;
+    if (tt && tt.type) return;
+    while (guard++ < 40) {
+      if (!E.transferRanks(state).ok) break;
     }
   }
 
@@ -5961,9 +5959,14 @@
         toast("탈출 업다운에는 떨이 없습니다");
         return;
       }
-      var r = E.transferOneRank(state);
+      var pend = E.compute(state, suggestOpts()).suggestedTt;
+      if (pend && pend.type) {
+        toast("떨사오팔 체결 반영을 먼저 누르세요");
+        return;
+      }
+      var r = E.transferRanks(state);
       persist();
-      toast(r.ok ? "떨 이관 랭크 " + r.rank : r.reason);
+      toast(r.ok ? "떨 → 업다운 이관 · 랭크 " + r.ranks.join(", ") : r.reason);
     };
     document.getElementById("ud-log").ondblclick = onJournalLogEvent;
     document.getElementById("ud-log").addEventListener("touchend", onJournalLogEvent, { passive: false });

@@ -308,6 +308,7 @@
         }
       }
       if (found) return found.price;
+      if (Number(last.lp) > 0) return Number(last.lp);
       return last.date < m.closeDate ? m.prevClose : m.lastClose;
     }
     return last.price;
@@ -1549,10 +1550,10 @@
     return { ok: true, trade: sug, extraAdded: added };
   }
 
-  function transferOneRank(state) {
+  function transferOneRank(state, onlyRank) {
     var out = compute(state);
-    if (out.C54 === "" || out.C54 == null) return { ok: false, reason: "이관할 랭크 없음" };
-    var rank = out.C54;
+    if (onlyRank == null && (out.C54 === "" || out.C54 == null)) return { ok: false, reason: "이관할 랭크 없음" };
+    var rank = onlyRank == null ? out.C54 : onlyRank;
     var pos = out.openRanks.filter(function (r) {
       return r.rank === rank;
     })[0];
@@ -1562,10 +1563,11 @@
     var udLast = out.udLast;
     var prevHold = out.C13;
     var newCycle = prevHold === 0 ? (udLast ? udLast.cycle + 1 : 1) : udLast.cycle;
-    var pot = 1;
-    var hold = pos.qty;
-    var cost = pos.price * pos.qty;
-    var avg = pos.price;
+    var moved = pos.price * pos.qty;
+    var pot = prevHold === 0 ? 1 : out.B13 + 1;
+    var hold = prevHold + pos.qty;
+    var cost = (prevHold === 0 ? 0 : Number(udLast.cost) || 0) + moved;
+    var avg = cost / hold;
 
     state.updownTrades.unshift({
       id: newTradeId(), editedAt: Date.now(),
@@ -1575,13 +1577,14 @@
       pot: pot,
       price: pos.price,
       qty: pos.qty,
-      amount: cost,
-      fee: pos.fee || excelRoundDown(cost * state.settings.fee, 2),
+      amount: moved,
+      fee: pos.fee || excelRoundDown(moved * state.settings.fee, 2),
       holdQty: hold,
       cost: cost,
       avg: avg,
       pnl: "",
       cycle: newCycle,
+      lp: Number(state.market.lastClose) || 0,
     });
 
     state.tteolTrades.unshift({
@@ -1592,13 +1595,33 @@
       rank: rank,
       price: pos.price,
       qty: pos.qty,
-      amount: cost,
-      fee: -(pos.fee || excelRoundDown(cost * state.settings.fee, 2)),
-      pnl: "",
+      amount: moved,
+      fee: -(pos.fee || excelRoundDown(moved * state.settings.fee, 2)),
+      pnl: 0,
       cycle: pos.cycle || (out.ttLast && out.ttLast.cycle) || newCycle,
     });
 
     return { ok: true, rank: rank };
+  }
+
+  // 업다운 0 + 떨 잔여: 남은 랭크를 전부 업다운으로 옮긴다. 랭크 1개가 업다운 1칸이 된다.
+  // 업다운이 남아 있는데 보유기간만 넘긴 랭크는 그 랭크만 옮긴다.
+  function transferRanks(state) {
+    var out = compute(state, { skipSuggest: true });
+    if (out.C54 === "" || out.C54 == null) return { ok: false, reason: "이관할 랭크 없음", ranks: [] };
+    var ranks =
+      out.B13 === 0
+        ? out.openRanks.map(function (r) {
+            return r.rank;
+          })
+        : [out.C54];
+    var done = [];
+    for (var i = 0; i < ranks.length; i++) {
+      var one = transferOneRank(state, ranks[i]);
+      if (!one.ok) return { ok: done.length > 0, reason: one.reason, ranks: done };
+      done.push(ranks[i]);
+    }
+    return { ok: true, ranks: done };
   }
 
   function liquidateAll(state, input) {
@@ -1733,6 +1756,7 @@
     repairDuplicateFills: repairDuplicateFills,
     collapseFills: collapseFills,
     transferOneRank: transferOneRank,
+    transferRanks: transferRanks,
     liquidateAll: liquidateAll,
     applyPreset: applyPreset,
     buyModeOf: buyModeOf,

@@ -99,13 +99,12 @@ function fmtLine(book, kind, t) {
 function autoTransfer(view, book, lines) {
   if (!view.settings || !view.settings.autoTransfer) return;
   var guard = 0;
-  while (guard < 20) {
-    var out = E.compute(view);
-    if (out.C54 === "" || out.C54 == null) break;
-    var r = E.transferOneRank(view);
+  while (guard++ < 40) {
+    var r = E.transferRanks(view);
     if (!r.ok) break;
-    lines.push(fmtLine(book, "업다운", view.updownTrades[0]));
-    guard += 1;
+    view.updownTrades.slice(0, r.ranks.length).reverse().forEach(function (t) {
+      lines.push(fmtLine(book, "업다운", t));
+    });
   }
 }
 
@@ -119,7 +118,6 @@ function fillBook(book, view) {
     if (!r.ok) break;
     parts.push("업다운 " + r.trade.type);
     lines.push(fmtLine(book, "업다운", r.trade));
-    autoTransfer(view, book, lines);
   }
   guard = 0;
   while (guard++ < 20) {
@@ -127,8 +125,9 @@ function fillBook(book, view) {
     if (!r2.ok) break;
     parts.push("떨 " + r2.trade.type);
     lines.push(fmtLine(book, "떨", r2.trade));
-    autoTransfer(view, book, lines);
   }
+  // 그날 팔린 떨을 다 적은 뒤에 옮긴다. 옮긴 랭크는 떨 매도로 적을 수 없다.
+  if (parts.length) autoTransfer(view, book, lines);
   return { text: parts.length ? parts.join(" · ") : "제안 없음", lines: lines };
 }
 
