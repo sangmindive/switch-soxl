@@ -5226,6 +5226,53 @@
     if (turnedOn) maybeCatchUpAutoFill();
   }
 
+  // 바뀐 설정에 시각을 남긴다. 안 적은 매수가 있는데 매수 설정이 바뀌면 먼저 묻고, 취소하면 되돌린다.
+  function commitSettings(prev) {
+    var s = state.settings;
+    var closeDate = (state.market && state.market.closeDate) || "";
+    var buyChanged =
+      E.buyModeOf(prev) !== E.buyModeOf(s) ||
+      ["capital", "seedSplit", "seedSplitFixed"].some(function (k) { return prev[k] !== s[k]; }) ||
+      (Number(prev.extraFund) || 0) !== (Number(s.extraFund) || 0) ||
+      !!prev.extraInShot !== !!s.extraInShot;
+    if (buyChanged && closeDate) {
+      var was = E.clone(state);
+      was.settings = prev;
+      var pend = E.compute(was, suggestOpts());
+      if (pend.suggestedUd.type === "매수" || pend.suggestedTt.type === "매수") {
+        var go = confirm("아직 장부에 안 적은 매수가 있습니다 (" + closeDate + ").\n\n실제로 샀으면 [취소]를 누르고, 주문 탭에서 체결 반영을 먼저 누르세요.\n\n사지 않았으면 [확인]을 누르세요. 그 매수는 적지 않고 설정을 바꿉니다.");
+        if (!go) {
+          Object.keys(s).forEach(function (k) { delete s[k]; });
+          Object.assign(s, prev);
+          render();
+          return false;
+        }
+      }
+      s.buyChangedClose = closeDate;
+    }
+    // 손으로 적은 매수 때문에 모자란 돈이 남아 있으면 멈출 때 한 번 더 맞춘다
+    if (E.buyModeOf(prev) === "always" && E.buyModeOf(s) !== "always" && (Number(prev.extraFund) || 0) === (Number(s.extraFund) || 0)) {
+      var book = E.clone(state);
+      book.settings = E.clone(prev);
+      if (E.topUpExtra(book) > 0) s.extraFund = book.settings.extraFund;
+    }
+    if (!s.fieldRev || typeof s.fieldRev !== "object") s.fieldRev = {};
+    var stamped = Date.now();
+    Object.keys(s).forEach(function (k) {
+      if (k === "fieldRev") return;
+      if (JSON.stringify(prev[k]) !== JSON.stringify(s[k])) s.fieldRev[k] = stamped;
+    });
+    state.settingsRev = Date.now();
+    return true;
+  }
+
+  function usePreset(name) {
+    var prev = E.clone(state.settings);
+    Object.assign(state.settings, E.applyPreset(prev, name));
+    if (!commitSettings(prev)) return;
+    persist();
+  }
+
   function readSettingsFromForm() {
     applyBarSlotsFromForm();
     if (isEscapeView()) {
@@ -5268,40 +5315,7 @@
     s.tteolLadderCount = parseInt(document.getElementById("set-tt-steps").value, 10) || 0;
     s.udStepQty = parseInt(document.getElementById("set-ud-qty").value, 10) || 0;
     s.tteolStepQty = parseInt(document.getElementById("set-tt-qty").value, 10) || 0;
-    var closeDate = (state.market && state.market.closeDate) || "";
-    var buyChanged =
-      E.buyModeOf(prev) !== E.buyModeOf(s) ||
-      ["capital", "seedSplit", "seedSplitFixed"].some(function (k) { return prev[k] !== s[k]; }) ||
-      (Number(prev.extraFund) || 0) !== s.extraFund ||
-      !!prev.extraInShot !== s.extraInShot;
-    if (buyChanged && closeDate) {
-      var was = E.clone(state);
-      was.settings = prev;
-      var pend = E.compute(was, suggestOpts());
-      if (pend.suggestedUd.type === "매수" || pend.suggestedTt.type === "매수") {
-        var go = confirm("아직 장부에 안 적은 매수가 있습니다 (" + closeDate + ").\n\n실제로 샀으면 [취소]를 누르고, 주문 탭에서 체결 반영을 먼저 누르세요.\n\n사지 않았으면 [확인]을 누르세요. 그 매수는 적지 않고 설정을 바꿉니다.");
-        if (!go) {
-          Object.keys(s).forEach(function (k) { delete s[k]; });
-          Object.assign(s, prev);
-          render();
-          return;
-        }
-      }
-      s.buyChangedClose = closeDate;
-    }
-    // 손으로 적은 매수 때문에 모자란 돈이 남아 있으면 멈출 때 한 번 더 맞춘다
-    if (E.buyModeOf(prev) === "always" && E.buyModeOf(s) !== "always" && (Number(prev.extraFund) || 0) === s.extraFund) {
-      var book = E.clone(state);
-      book.settings = E.clone(prev);
-      if (E.topUpExtra(book) > 0) s.extraFund = book.settings.extraFund;
-    }
-    if (!s.fieldRev || typeof s.fieldRev !== "object") s.fieldRev = {};
-    var stamped = Date.now();
-    Object.keys(s).forEach(function (k) {
-      if (k === "fieldRev") return;
-      if (JSON.stringify(prev[k]) !== JSON.stringify(s[k])) s.fieldRev[k] = stamped;
-    });
-    state.settingsRev = Date.now();
+    if (!commitSettings(prev)) return;
     persist();
   }
 
@@ -5862,20 +5876,16 @@
     });
 
     document.getElementById("btn-preset-min").onclick = function () {
-      state.settings = E.applyPreset(state.settings, "min");
-      persist();
+      usePreset("min");
     };
     document.getElementById("btn-preset-simple").onclick = function () {
-      state.settings = E.applyPreset(state.settings, "simple");
-      persist();
+      usePreset("simple");
     };
     document.getElementById("btn-preset-new").onclick = function () {
-      state.settings = E.applyPreset(state.settings, "compoundNew");
-      persist();
+      usePreset("compoundNew");
     };
     document.getElementById("btn-preset-old").onclick = function () {
-      state.settings = E.applyPreset(state.settings, "compoundOld");
-      persist();
+      usePreset("compoundOld");
     };
     document.getElementById("account-seg").onclick = function (ev) {
       var btn = ev.target.closest("button");

@@ -1,5 +1,5 @@
 /**
- * 장부 점검. 하루 두 번(08:30, 17:30 KST) GitHub에서 돈다.
+ * 장부 점검. 07:00 자동 기입과 평일 19:25 미실행 알림이 끝난 뒤 GitHub에서 이어서 돈다(예비로 08:30, 17:30).
  * 1) 지난 기록이 바뀌거나 지워지면 알림 (직접 고친 것도 알림: 맞으면 무시)
  * 2) 체결가가 그날 종가(Yahoo, 앱과 별개 출처)와 다르면 알림 (LOC는 종가 체결)
  * 3) 업다운 보유 수량이 매수·매도 합과 안 맞거나, 떨 랭크 수량이 음수면 알림
@@ -106,7 +106,8 @@ function checkLedger(state, prev, closes, today) {
       });
       Object.keys(now).forEach(function (k) {
         var b = now[k];
-        if (before[k] || !b.date || !cutoff || b.date > cutoff) return;
+        // 가장 최근 마감일의 체결은 점검 뒤에 직접 반영할 수 있으니 정상이다
+        if (before[k] || !b.date || !cutoff || b.date >= cutoff) return;
         issues.push({ key: "add|" + id + "|" + k, text: label + " 지난 날짜에 기록 추가: " + describe(b, k) });
       });
     });

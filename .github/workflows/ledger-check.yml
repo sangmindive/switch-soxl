@@ -1,11 +1,18 @@
 name: Ledger check
 
 on:
+  # Runs right after these two, which are started on time from outside (07:00 daily, 19:25 KST weekdays).
+  workflow_run:
+    workflows: ["Auto fill at 07:00 KST", "Auto trade miss alert"]
+    types: [completed]
   schedule:
-    # 08:30 KST (after the 07:00 auto fill) and 17:30 KST (after US midnight, when bad quotes showed up).
+    # Backup only: GitHub often starts these hours late or skips them. The same problem alerts once.
     - cron: "30 23 * * *"
     - cron: "30 8 * * *"
   workflow_dispatch:
+
+concurrency:
+  group: ledger-check
 
 jobs:
   check:
