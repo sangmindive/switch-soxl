@@ -4825,7 +4825,7 @@
   }
 
   function rowTradeId(el) {
-    var row = el && el.closest ? el.closest(".log-row") : null;
+    var row = el && el.closest ? el.closest(".log-row, .log-lp-head") : null;
     return row ? row.getAttribute("data-id") || "" : "";
   }
 
@@ -5198,15 +5198,27 @@
   }
 
   // LOC fills happen at the session close, so a fill priced away from that day's close needs a look.
-  // 업다운 LP 지정 칸. 지정한 기록은 늘 보이고, 지정 안 한 기록은 맨 위(다음 거래 기준) 기록에만 보인다.
-  function lpSetTag(t, idx) {
-    var set = Number(t && t.lpSet) > 0;
-    if (!set && idx !== 0) return "";
-    return (
-      " <span class='log-lp" + (set ? " set" : "") + "' title='다음 거래 LP. 더블클릭해서 정하고, 비우면 체결가를 씀'>" +
-      logEdit("ud", idx, "lpSet", set ? "LP " + usd(t.lpSet) : "LP 지정", "num") +
-      "</span>"
-    );
+  // LP를 손으로 정한 기록 표시(읽기 전용). 고치는 칸은 업다운 제목 옆에 있다.
+  function lpSetTag(t) {
+    if (!(Number(t && t.lpSet) > 0)) return "";
+    return " <span class='log-lp set' title='이 기록 다음 거래에 쓴 LP'>LP " + usd(t.lpSet) + "</span>";
+  }
+
+  // 업다운 제목 옆 LP 지정 칸. 맨 위(다음 거래 기준) 기록의 LP를 고친다.
+  function renderUdLpSlot() {
+    var slot = document.getElementById("ud-lp-slot");
+    if (!slot || slot.querySelector(".log-edit-in:not([data-done='1'])")) return;
+    var t = !isEscapeView() && state.updownTrades && state.updownTrades[0];
+    if (!t) {
+      slot.innerHTML = "";
+      return;
+    }
+    var set = Number(t.lpSet) > 0;
+    slot.innerHTML =
+      "<span class='log-lp-head log-lp" + (set ? " set" : "") + "' data-id='" + String(t.id || "").replace(/[^\w-]/g, "") +
+      "' title='다음 거래 LP. 더블클릭해서 정하고, 비우면 맨 위 기록의 체결가를 씀'>" +
+      logEdit("ud", 0, "lpSet", set ? "LP " + usd(t.lpSet) : "LP 지정", "num") +
+      "</span>";
   }
 
   function closeGapTag(t) {
@@ -5238,6 +5250,7 @@
   }
 
   function renderUdLog() {
+    renderUdLpSlot();
     if (logEditing("ud-log")) return;
     if (isEscapeView()) {
       var esc = loadEscape();
@@ -5279,7 +5292,7 @@
           [
             logEdit("ud", idx, "type", "<span class='pill " + logTypeClass(t.type) + "'>" + t.type + "</span>", "type"),
             logEdit("ud", idx, "pot", String(t.pot), "num"),
-            logEdit("ud", idx, "price", usd(t.price), "num") + closeGapTag(t) + lpSetTag(t, idx),
+            logEdit("ud", idx, "price", usd(t.price), "num") + closeGapTag(t) + lpSetTag(t),
             logEdit("ud", idx, "qty", t.qty + "주", "num"),
             "<span>보유 " + logEdit("ud", idx, "holdQty", String(hold), "num") + "</span>",
             logEdit("ud", idx, "avg", avg, "num"),
@@ -6171,6 +6184,8 @@
       toast(r.ok ? "떨 → 업다운 이관 · 랭크 " + r.ranks.join(", ") : r.reason);
     };
     document.getElementById("ud-log").ondblclick = onJournalLogEvent;
+    document.getElementById("ud-lp-slot").ondblclick = onJournalLogEvent;
+    document.getElementById("ud-lp-slot").addEventListener("touchend", onJournalLogEvent, { passive: false });
     document.getElementById("ud-log").addEventListener("touchend", onJournalLogEvent, { passive: false });
     document.getElementById("tt-log").ondblclick = onJournalLogEvent;
     document.getElementById("tt-log").addEventListener("touchend", onJournalLogEvent, { passive: false });

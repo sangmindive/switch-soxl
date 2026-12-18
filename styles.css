@@ -697,6 +697,13 @@ table.sheet tr.ladder-sell td { background: #fffafa; }
 @media (min-width: 980px) {
   .journal-col-title { display: block; }
 }
+/* 업다운 제목 줄은 LP 지정 칸 때문에 좁은 화면에서도 보인다. 좁은 화면은 위 탭이 제목을 대신하니 글자만 숨긴다. */
+.journal-col-title.j-ud-title { display: flex; align-items: baseline; gap: 10px; }
+@media (max-width: 979px) {
+  .j-ud-title .j-title-text { display: none; }
+  .journal-col-title.j-ud-title:has(#ud-lp-slot:empty) { display: none; }
+}
+#ud-lp-slot .log-lp { font-size: 13px; }
 .log-legend {
   margin: 0;
   padding: 10px 12px;
