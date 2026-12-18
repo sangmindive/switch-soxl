@@ -1144,6 +1144,8 @@ table.sheet tr.ladder-sell td { background: #fffafa; }
 }
 .hidden { display: none !important; }
 
+.log-lp { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.log-lp.set { color: var(--blue); font-weight: 600; }
 .log-warn {
   margin-left: 6px;
   padding: 1px 6px;

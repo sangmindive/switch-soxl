@@ -298,6 +298,8 @@
     var last = derived.udLast;
     if (derived.B13 === 0) return m.lastClose;
     if (!last) return m.lastClose;
+    // 일지에서 손으로 정한 LP. 실수 체결한 날처럼 체결가 대신 다음 거래 기준으로 쓸 값이다.
+    if (Number(last.lpSet) > 0) return Number(last.lpSet);
     if (last.type === "떨") {
       var found = null;
       for (var i = 0; i < state.updownTrades.length; i++) {
@@ -307,7 +309,7 @@
           break;
         }
       }
-      if (found) return found.price;
+      if (found) return Number(found.lpSet) > 0 ? Number(found.lpSet) : found.price;
       if (Number(last.lp) > 0) return Number(last.lp);
       return last.date < m.closeDate ? m.prevClose : m.lastClose;
     }

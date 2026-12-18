@@ -4807,6 +4807,12 @@
     }
     s = s.replace(/[$,주원%]/g, "").replace(/,/g, "").trim();
     if (key === "pnl" && (!s || s === "—" || s === "-")) return "";
+    if (key === "lpSet") {
+      s = s.replace(/LP|지정/g, "").trim();
+      if (!s || s === "—" || s === "-") return "";
+      var lp = parseFloat(s);
+      return isFinite(lp) && lp > 0 ? lp : null;
+    }
     var n = parseFloat(s);
     if (!isFinite(n)) return null;
     if (key === "qty" || key === "holdQty" || key === "pot" || key === "rank") return Math.round(n);
@@ -4859,6 +4865,27 @@
       return;
     }
     var list = side === "tt" ? state.tteolTrades : state.updownTrades;
+    if (key === "lpSet") {
+      if (tid) idx = findTradeIndex(list, tid);
+      var lt = list && idx >= 0 ? list[idx] : null;
+      if (!lt) {
+        toast("기록이 바뀌어 수정하지 않았어요. 다시 시도하세요");
+        render();
+        return;
+      }
+      var had = Number(lt.lpSet) > 0 ? Number(lt.lpSet) : "";
+      if (had === val) {
+        render();
+        return;
+      }
+      pushLastSnap();
+      // 지운 값도 다른 기기와 합칠 때 이겨야 하니 필드를 남기고 빈 값으로 둔다
+      lt.lpSet = val;
+      lt.editedAt = Date.now();
+      persist({ noUndo: true });
+      toast(val === "" ? "LP 지정 해제 · 체결가를 LP로 씀" : "LP " + usd(val) + " 지정 · 다음 거래 기준");
+      return;
+    }
     // 화면을 그린 뒤 동기화로 목록이 바뀌었을 수 있으니 위치(idx) 대신 기록 id로 찾는다
     if (tid) idx = findTradeIndex(list, tid);
     var t = list && idx >= 0 ? list[idx] : null;
@@ -4944,7 +4971,7 @@
       el = document.createElement("input");
       el.type = kind === "date" ? "date" : "text";
       el.inputMode = kind === "date" ? "text" : "decimal";
-      el.value = kind === "date" ? cur : cur.replace(/[$,주—]/g, "").trim();
+      el.value = kind === "date" ? cur : key === "lpSet" ? cur.replace(/[^0-9.]/g, "") : cur.replace(/[$,주—]/g, "").trim();
     }
     el.className = "log-edit-in";
     el.setAttribute("data-side", side);
@@ -5171,6 +5198,17 @@
   }
 
   // LOC fills happen at the session close, so a fill priced away from that day's close needs a look.
+  // 업다운 LP 지정 칸. 지정한 기록은 늘 보이고, 지정 안 한 기록은 맨 위(다음 거래 기준) 기록에만 보인다.
+  function lpSetTag(t, idx) {
+    var set = Number(t && t.lpSet) > 0;
+    if (!set && idx !== 0) return "";
+    return (
+      " <span class='log-lp" + (set ? " set" : "") + "' title='다음 거래 LP. 더블클릭해서 정하고, 비우면 체결가를 씀'>" +
+      logEdit("ud", idx, "lpSet", set ? "LP " + usd(t.lpSet) : "LP 지정", "num") +
+      "</span>"
+    );
+  }
+
   function closeGapTag(t) {
     if (!t || (t.type !== "매수" && t.type !== "매도")) return "";
     // Only recent fills: older gaps are settled history (e.g. intentional limit sells).
@@ -5241,7 +5279,7 @@
           [
             logEdit("ud", idx, "type", "<span class='pill " + logTypeClass(t.type) + "'>" + t.type + "</span>", "type"),
             logEdit("ud", idx, "pot", String(t.pot), "num"),
-            logEdit("ud", idx, "price", usd(t.price), "num") + closeGapTag(t),
+            logEdit("ud", idx, "price", usd(t.price), "num") + closeGapTag(t) + lpSetTag(t, idx),
             logEdit("ud", idx, "qty", t.qty + "주", "num"),
             "<span>보유 " + logEdit("ud", idx, "holdQty", String(hold), "num") + "</span>",
             logEdit("ud", idx, "avg", avg, "num"),
