@@ -540,8 +540,11 @@
       H19 = "";
     }
 
-    var udLadder = buildLadder(B19, udBudget, s.udStepQty, s.udLadderCount, C19);
-    var ttLadder = I19 === "" ? [] : buildLadder(H19, ttBudget, s.tteolStepQty, s.tteolLadderCount, I19);
+    // 있는 돈만: 남은 돈이 1회 매수금에 못 미치면 계단 없이 그 돈을 전부 1회 매수에 쓴다
+    var udShort = mode === "cash" && !s.udNoCashLimit && udBudget < D16 - 0.005;
+    var ttShort = mode === "cash" && ttBudget < rawJ16 - 0.005;
+    var udLadder = udShort ? [] : buildLadder(B19, udBudget, s.udStepQty, s.udLadderCount, C19);
+    var ttLadder = I19 === "" || ttShort ? [] : buildLadder(H19, ttBudget, s.tteolStepQty, s.tteolLadderCount, I19);
     var udDayBuy = dayBuyCash(C19, B19, udLadder);
     var ttDayBuy = I19 === "" ? "" : dayBuyCash(I19, H19, ttLadder);
 
@@ -643,6 +646,8 @@
       canSpend: canSpend,
       udBudget: udBudget,
       ttBudget: ttBudget,
+      udShort: udShort,
+      ttShort: ttShort,
       rawJ16: rawJ16,
       F16: F16,
       I16: I16,
@@ -807,6 +812,8 @@
     if (d.buyMode === "cash") {
       d.udBudget = p.udBudget;
       d.ttBudget = p.ttBudget;
+      d.udShort = p.udShort;
+      d.ttShort = p.ttShort;
     }
     d.B19 = d.C19 ? excelRoundDown(d.udBudget / d.C19, 0) : 0;
   }
@@ -920,7 +927,7 @@
       var available = excelRoundDown(d.udBudget / fill, 0);
       ordered = d.B19;
       if (!(ordered > 0)) return { type: "", reason: "남은 돈 부족 · 매수 안 함" };
-      qty = ordered + s.udStepQty * Math.min(quotient(available - ordered, s.udStepQty), s.udLadderCount);
+      qty = d.udShort ? ordered : ordered + s.udStepQty * Math.min(quotient(available - ordered, s.udStepQty), s.udLadderCount);
     }
 
     var amount = fill * qty;
@@ -1037,7 +1044,7 @@
     var orderPx = excelRound(m.prevClose - 0.01, 2);
     ordered = excelRoundDown(d.ttBudget / orderPx, 0);
     if (!(ordered > 0)) return { type: "", reason: "남은 돈 부족 · 매수 안 함" };
-    qty = ordered + s.tteolStepQty * Math.min(quotient(available - ordered, s.tteolStepQty), s.tteolLadderCount);
+    qty = d.ttShort ? ordered : ordered + s.tteolStepQty * Math.min(quotient(available - ordered, s.tteolStepQty), s.tteolLadderCount);
     amount = fill * qty;
     fee = buyFee(fill, ordered, qty - ordered, s.tteolStepQty, s.fee);
     return {
@@ -1054,7 +1061,7 @@
       sec: 0,
       orderPrice: orderPx,
       orderQty: ordered,
-      orderLadder: buildLadder(ordered, d.ttBudget, s.tteolStepQty, s.tteolLadderCount, orderPx),
+      orderLadder: d.ttShort ? [] : buildLadder(ordered, d.ttBudget, s.tteolStepQty, s.tteolLadderCount, orderPx),
     };
   }
 
