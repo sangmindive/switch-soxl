@@ -825,6 +825,27 @@
     return { type: "", reason: "매수 설정을 바꾸기 전 날 · 매수 안 적음" };
   }
 
+  // 떨 하루치 제안. 내린 날은 체결된 매도를 먼저 적고,
+  // 매수는 그날 매도를 적기 전 장부로 판단한다(주문은 매도 체결 전에 나갔다).
+  function suggestTteolDay(virt, d, date) {
+    d.downDaySell = true;
+    var sug = suggestTteol(virt, d);
+    if (sug && sug.type === "매도") return sug;
+    var m = virt.market;
+    if (!(m.lastClose <= excelRound(m.prevClose - 0.01, 2))) return sug;
+    function soldToday(t) {
+      return t.date === date && t.type === "매도";
+    }
+    if (!(virt.tteolTrades || []).some(soldToday)) return sug;
+    var vb = clone(virt);
+    vb.tteolTrades = vb.tteolTrades.filter(function (t) {
+      return !soldToday(t);
+    });
+    var db = compute(vb, { skipSuggest: true });
+    setDayBudget(vb, db, date);
+    return suggestTteol(vb, db);
+  }
+
   function suggestForSession(state, which, session) {
     if (!session || !session.date) return { type: "", reason: "날짜 없음", date: "" };
     if (session.missing) return { type: "", reason: "해당 날짜 종가 없음", date: session.date };
@@ -843,7 +864,7 @@
     }
     var d = compute(virt, { skipSuggest: true });
     setDayBudget(virt, d, session.date);
-    var sug = which === "tteol" ? suggestTteol(virt, d) : suggestUpdown(virt, d);
+    var sug = which === "tteol" ? suggestTteolDay(virt, d, session.date) : suggestUpdown(virt, d);
     sug = beforeBuyChange(state, sug, session.date);
     if (!sug) sug = { type: "", reason: "체결 없음" };
     sug.date = session.date;
@@ -873,7 +894,7 @@
       }
       var d = compute(virt, { skipSuggest: true });
       setDayBudget(virt, d, session.date);
-      var sug = which === "tteol" ? suggestTteol(virt, d) : suggestUpdown(virt, d);
+      var sug = which === "tteol" ? suggestTteolDay(virt, d, session.date) : suggestUpdown(virt, d);
       sug = beforeBuyChange(state, sug, session.date);
       if (sug && sug.type) {
         sug.date = session.date;
@@ -976,7 +997,21 @@
 
     var type = "";
     var rank = "";
-    if (m.lastClose <= excelRound(m.prevClose - 0.01, 2)) {
+    var downHit = null;
+    if (d.downDaySell && m.lastClose <= excelRound(m.prevClose - 0.01, 2)) {
+      // 내린 날에도 LOC 매도는 종가가 매도가 이상이면 체결된다. 그날 산 랭크는 빼고 먼저 적는다.
+      for (var di = 0; di < d.sellTargets.length; di++) {
+        var dt = d.sellTargets[di];
+        if (dt.sellPrice <= m.lastClose && dt.buyDate !== m.closeDate) {
+          downHit = dt;
+          break;
+        }
+      }
+    }
+    if (downHit) {
+      type = "매도";
+      rank = downHit.rank;
+    } else if (m.lastClose <= excelRound(m.prevClose - 0.01, 2)) {
       if (d.buyMode === "sell") return { type: "", reason: "매도만 · 매수 안 함" };
       if (d.ttLast && d.ttLast.date === m.closeDate) {
         return { type: "", reason: "당일 떨 체결 있음" };
