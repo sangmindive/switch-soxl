@@ -4642,12 +4642,55 @@
     return "<span class='sug-date' data-sug='" + side + "'>" + date + "</span>";
   }
 
-  function sugHtml(title, sug, date, side) {
-    var when = sugDateSpan(side, date);
-    if (!sug.type) {
-      return "<div class='note'>" + when + (when ? " " : "") + title + " 제안 없음. " + (sug.reason || "") + "</div>";
+  // 체결 반영 카드에서 더블클릭으로 고친 값. 반영 버튼을 누를 때 이 값으로 장부에 적는다.
+  // 같은 계좌·날짜·종류·포트(랭크)의 제안일 때만 쓰고, 제안이 바뀌면 버린다.
+  var sugEdits = { ud: null, tt: null };
+
+  function sugKey(side, sug) {
+    return [state.view || state.accountId || "", side, sug.date || "", sug.type || "", sug.pot != null ? "p" + sug.pot : "r" + sug.rank].join("|");
+  }
+
+  function sugEditsFor(side, sug) {
+    var e = sugEdits[side];
+    if (!e || !sug || !sug.type) return null;
+    if (e.key !== sugKey(side, sug)) {
+      sugEdits[side] = null;
+      return null;
     }
-    var who = sug.pot != null ? "포트 " + sug.pot : "랭크 " + sug.rank;
+    return e.vals;
+  }
+
+  // 제안에 고친 값을 덮어쓴 모습. 가격·주수를 고치면 금액·수수료도 따라 바뀐다(직접 고친 금액·수수료는 그대로).
+  function sugWithEdits(side, sug) {
+    var v = sugEditsFor(side, sug);
+    if (!v) return sug;
+    var out = Object.assign({}, sug);
+    if (v.who != null) out[sug.pot != null ? "pot" : "rank"] = v.who;
+    if (v.price != null) out.price = v.price;
+    if (v.qty != null) out.qty = v.qty;
+    if (v.price != null || v.qty != null) {
+      out.amount = (Number(out.price) || 0) * (Number(out.qty) || 0);
+      out.fee = E.excelRoundDown(out.amount * ((state.settings && state.settings.fee) || 0), 2);
+    }
+    if (v.amount != null) out.amount = v.amount;
+    if (v.fee != null) out.fee = v.fee;
+    return out;
+  }
+
+  function sugField(side, key, text, edited) {
+    return "<span class='sug-edit" + (edited ? " sug-mod" : "") + "' data-sug-side='" + side + "' data-sug-k='" + key + "'>" + text + "</span>";
+  }
+
+  function sugHtml(title, rawSug, date, side) {
+    var when = sugDateSpan(side, date);
+    if (!rawSug.type) {
+      return "<div class='note'>" + when + (when ? " " : "") + title + " 제안 없음. " + (rawSug.reason || "") + "</div>";
+    }
+    var v = sugEditsFor(side, rawSug) || {};
+    var sug = sugWithEdits(side, rawSug);
+    var who = (sug.pot != null ? "포트 " : "랭크 ") + sugField(side, "who", sug.pot != null ? sug.pot : sug.rank, v.who != null);
+    var priceEdited = v.price != null || v.qty != null;
+    var anyEdited = priceEdited || v.who != null || v.amount != null || v.fee != null;
     return (
       "<div class='loc-data'>" +
       "<div class='loc-data-top'><strong>" +
@@ -4658,16 +4701,17 @@
       "<div class='loc-data-amt " +
       (sug.type === "매도" ? "neg" : "pos") +
       "'>" +
-      money(sug.price) +
+      sugField(side, "price", money(sug.price), v.price != null) +
       " × " +
-      sug.qty +
-      "주</div>" +
+      sugField(side, "qty", sug.qty + "주", v.qty != null) +
+      "</div>" +
       "<div class='loc-data-meta'>" +
       who +
       " · " +
-      money(sug.amount) +
+      sugField(side, "amount", money(sug.amount), v.amount != null || priceEdited) +
       " · 수수료 " +
-      money(sug.fee) +
+      sugField(side, "fee", money(sug.fee), v.fee != null || priceEdited) +
+      (anyEdited ? " · <span class='sug-reset' data-sug-reset='" + side + "'>되돌리기</span>" : "") +
       "</div></div>"
     );
   }
@@ -4974,13 +5018,129 @@
     });
   }
 
+  function currentSug(side) {
+    var out = E.compute(state, suggestOpts());
+    return (side === "tt" ? out.suggestedTt : out.suggestedUd) || {};
+  }
+
+  function startSugFieldEdit(span) {
+    if (!span || span.querySelector("input")) return;
+    var side = span.getAttribute("data-sug-side");
+    var key = span.getAttribute("data-sug-k");
+    var input = document.createElement("input");
+    input.type = "text";
+    input.inputMode = "decimal";
+    input.className = "log-edit-in";
+    input.value = span.textContent.replace(/[$,주]/g, "").trim();
+    span.textContent = "";
+    span.appendChild(input);
+    input.focus();
+    input.select();
+    function done(save) {
+      if (input.getAttribute("data-done") === "1") return;
+      input.setAttribute("data-done", "1");
+      if (!save) return render();
+      var text = String(input.value).replace(/[$,\s]/g, "");
+      var val = Number(text);
+      var ok = text !== "" && isFinite(val) && val >= 0;
+      if (ok && (key === "qty" || key === "who") && (val !== Math.floor(val) || val < 1)) ok = false;
+      if (!ok) {
+        toast("숫자를 다시 확인하세요");
+        return render();
+      }
+      var sug = currentSug(side);
+      if (!sug.type) return render();
+      var k = sugKey(side, sug);
+      if (!sugEdits[side] || sugEdits[side].key !== k) sugEdits[side] = { key: k, vals: {} };
+      sugEdits[side].vals[key] = val;
+      // 가격·주수를 다시 고치면 손으로 적은 금액·수수료 대신 새로 계산한 값을 쓴다
+      if (key === "price" || key === "qty") {
+        delete sugEdits[side].vals.amount;
+        delete sugEdits[side].vals.fee;
+      }
+      render();
+      toast("체결 반영을 누르면 고친 값으로 적어요");
+    }
+    input.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        done(true);
+      }
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        done(false);
+      }
+    });
+    input.addEventListener("blur", function () {
+      setTimeout(function () {
+        if (document.activeElement === input) return;
+        if (!input.isConnected) {
+          input.setAttribute("data-done", "1");
+          return;
+        }
+        done(true);
+      }, 0);
+    });
+  }
+
+  var lastSugTap = { t: 0, el: null };
   function onSugDateEvent(ev) {
-    var span = ev.target.closest ? ev.target.closest(".sug-date") : null;
+    if (!ev.target.closest) return;
+    var reset = ev.target.closest(".sug-reset");
+    if (reset) {
+      if (ev.type === "click") {
+        sugEdits[reset.getAttribute("data-sug-reset")] = null;
+        render();
+      }
+      return;
+    }
+    var span = ev.target.closest(".sug-date") || ev.target.closest(".sug-edit");
     if (!span) return;
+    var isDate = span.classList.contains("sug-date");
+    function start() {
+      if (isDate) startSugDateEdit(span);
+      else startSugFieldEdit(span);
+    }
     if (ev.type === "dblclick") {
       ev.preventDefault();
-      startSugDateEdit(span);
+      start();
+      return;
     }
+    if (ev.type === "touchend") {
+      var now = Date.now();
+      if (lastSugTap.el === span && now - lastSugTap.t < 420) {
+        ev.preventDefault();
+        start();
+        lastSugTap = { t: 0, el: null };
+      } else {
+        lastSugTap = { t: now, el: span };
+      }
+    }
+  }
+
+  // 체결 반영 직후, 카드에서 고친 값을 방금 적은 기록에 옮긴다
+  function applySugEdits(side, sug, r) {
+    var v = sugEditsFor(side, sug);
+    sugEdits[side] = null;
+    if (!v || !r || !r.ok) return false;
+    var list = side === "tt" ? state.tteolTrades : state.updownTrades;
+    var t = list && list[0];
+    if (!t || t.date !== (sug.date || state.market.closeDate) || t.type !== sug.type) return false;
+    if (v.who != null) {
+      if (sug.pot != null) t.pot = v.who;
+      else t.rank = v.who;
+    }
+    if (v.price != null) t.price = v.price;
+    if (v.qty != null) t.qty = v.qty;
+    var rate = (state.settings && state.settings.fee) || 0;
+    var keep = v.amount != null || v.fee != null;
+    if (keep) {
+      t.amount = v.amount != null ? v.amount : (Number(t.price) || 0) * (Number(t.qty) || 0);
+      t.fee = v.fee != null ? v.fee : E.excelRoundDown(t.amount * rate, 2);
+    }
+    E.recomputeFromEdit(list, t, side === "tt" ? "tt" : "ud", rate, "price", keep);
+    t.editedAt = Date.now();
+    return true;
   }
 
   function onJournalLogEvent(ev) {
@@ -5939,7 +6099,9 @@
     var swescUd = document.getElementById("btn-swesc-fill-ud");
     if (swescUd) swescUd.onclick = function () { applyEscapeFill(); };
     document.getElementById("btn-fill-ud").onclick = function () {
+      var sugUd = currentSug("ud");
       var r = E.applySuggested(state, "ud", suggestOpts());
+      if (applySugEdits("ud", sugUd, r)) r.trade = state.updownTrades[0];
       maybeAutoTransfer();
       persist();
       toast(r.ok ? "업다운 " + r.trade.type + " 반영 · " + (r.trade.date || "") + extraText(r) : r.reason);
@@ -5949,7 +6111,9 @@
         toast("탈출 업다운에는 떨이 없습니다");
         return;
       }
+      var sugTt = currentSug("tt");
       var r = E.applySuggested(state, "tteol", suggestOpts());
+      if (applySugEdits("tt", sugTt, r)) r.trade = state.tteolTrades[0];
       maybeAutoTransfer();
       persist();
       toast(r.ok ? "떨사오팔 " + r.trade.type + " 반영 · " + (r.trade.date || "") + extraText(r) : r.reason);
@@ -5972,8 +6136,12 @@
     document.getElementById("ud-log").addEventListener("touchend", onJournalLogEvent, { passive: false });
     document.getElementById("tt-log").ondblclick = onJournalLogEvent;
     document.getElementById("tt-log").addEventListener("touchend", onJournalLogEvent, { passive: false });
-    document.getElementById("sug-ud").ondblclick = onSugDateEvent;
-    document.getElementById("sug-tt").ondblclick = onSugDateEvent;
+    ["sug-ud", "sug-tt"].forEach(function (id) {
+      var el = document.getElementById(id);
+      el.ondblclick = onSugDateEvent;
+      el.onclick = onSugDateEvent;
+      el.addEventListener("touchend", onSugDateEvent, { passive: false });
+    });
     document.getElementById("ud-log").onclick = function (ev) {
       var i = ev.target.getAttribute("data-ud");
       if (i == null) return;

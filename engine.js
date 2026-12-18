@@ -1445,13 +1445,16 @@
     return changed;
   }
 
-  function recomputeFromEdit(trades, edited, side, feeRate, key) {
+  // keepAmount: 고친 기록의 금액·수수료를 손으로 적은 값 그대로 두고 손익·보유만 다시 계산한다
+  function recomputeFromEdit(trades, edited, side, feeRate, key, keepAmount) {
     if (!edited) return;
     var rate = Number(feeRate) || 0;
     var keepAvg = key === "avg";
     if (side === "tt") {
-      edited.amount = (Number(edited.price) || 0) * (Number(edited.qty) || 0);
-      edited.fee = excelRoundDown(edited.amount * rate, 2);
+      if (!keepAmount) {
+        edited.amount = (Number(edited.price) || 0) * (Number(edited.qty) || 0);
+        edited.fee = excelRoundDown(edited.amount * rate, 2);
+      }
       if (edited.type === "매수") edited.pnl = "";
       var byRank = {};
       oldestFirstTrades(trades).forEach(function (t) {
@@ -1492,7 +1495,7 @@
       var qty = Number(t.qty) || 0;
       var price = Number(t.price) || 0;
       var isBuy = t.type === "매수" || t.type === "떨";
-      if (t === edited) {
+      if (t === edited && !keepAmount) {
         t.amount = price * qty;
         t.fee = excelRoundDown(t.amount * rate, 2);
       }

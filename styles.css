@@ -745,6 +745,10 @@ table.sheet tr.ladder-sell td { background: #fffafa; }
 .log-edit { cursor: text; border-radius: 4px; }
 .sug-date { cursor: text; border-radius: 4px; padding: 0 2px; }
 .sug-date:hover { background: rgba(37, 99, 235, 0.08); }
+.sug-edit { cursor: text; border-radius: 4px; }
+.sug-edit:hover { background: rgba(37, 99, 235, 0.08); }
+.sug-mod { text-decoration: underline dotted; text-underline-offset: 3px; }
+.sug-reset { cursor: pointer; color: var(--blue); }
 .log-edit:hover { background: rgba(37, 99, 235, 0.08); }
 .log-edit-in {
   width: 4.6em;
